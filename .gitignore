@@ -1,0 +1,22 @@
+# secrets
+.env
+.env.local
+.env.*.local
+scripts
+src/main/scala/com/exerinity/ex3/commands/important/eval.scala
+src/main/scala/com/exerinity/ex3/services/eval_runtime.scala
+
+# runtime stuff
+commands.txt
+
+# sbt
+target/
+project/target/
+project/project/
+.bsp/
+.metals/
+.scala-build/
+.cache/
+
+# jar
+ex3.jar
