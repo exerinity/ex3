@@ -2,6 +2,7 @@ package com.exerinity.ex3.services
 
 import com.exerinity.ex3.commands.media.{
   NewsCommand,
+  RobloxCommand,
   SteamCommand,
   ThumbnailCommand,
   UnsplashCommand,
@@ -30,5 +31,6 @@ object ComponentHandler:
     event.getComponentId match
       case "select_video"      => YoutubeCommand.onVideoSelect(event, ctx)
       case "select_thumbnail"  => ThumbnailCommand.onVideoSelect(event)
-      case "steam_game_select" => SteamCommand.onGameSelect(event)
-      case _                   => ()
+      case "steam_game_select"  => SteamCommand.onGameSelect(event)
+      case "roblox_game_select" => RobloxCommand.onGameSelect(event)
+      case _                      => ()

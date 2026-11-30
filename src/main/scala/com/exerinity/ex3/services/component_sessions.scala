@@ -63,12 +63,15 @@ object ComponentSessions:
 
   final case class SteamGameSession(userId: Long)
 
+  final case class RobloxGameSession(userId: Long)
+
   private val remind = new ConcurrentHashMap[Long, RemindSession]()
   private val youtube = new ConcurrentHashMap[Long, YoutubeSession]()
   private val news = new ConcurrentHashMap[Long, NewsSession]()
   private val thumbnail = new ConcurrentHashMap[Long, ThumbnailSession]()
   private val unsplash = new ConcurrentHashMap[Long, UnsplashSession]()
   private val steamGame = new ConcurrentHashMap[Long, SteamGameSession]()
+  private val robloxGame = new ConcurrentHashMap[Long, RobloxGameSession]()
 
   def putRemind(messageId: Long, session: RemindSession, timeoutMs: Long): Unit =
     remind.put(messageId, session)
@@ -153,6 +156,18 @@ object ComponentSessions:
   def removeSteamGame(messageId: Long): Unit =
     cancelTimeout(messageId)
     steamGame.remove(messageId)
+
+  def putRobloxGame(messageId: Long, session: RobloxGameSession, timeoutMs: Long): Unit =
+    robloxGame.put(messageId, session)
+    scheduleTimeout(messageId, timeoutMs) {
+      robloxGame.remove(messageId)
+    }
+
+  def getRobloxGame(messageId: Long): RobloxGameSession = robloxGame.get(messageId)
+
+  def removeRobloxGame(messageId: Long): Unit =
+    cancelTimeout(messageId)
+    robloxGame.remove(messageId)
 
   private def scheduleTimeout(messageId: Long, ms: Long)(action: => Unit): Unit =
     cancelTimeout(messageId)
