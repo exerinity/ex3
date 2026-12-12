@@ -26,6 +26,7 @@ final case class BotConfig(
     lastfmApiKey: Option[String],
     ninjaApiKey: Option[String],
     weatherApiKey: Option[String],
+    restCountriesApiKey: Option[String],
     unsplashClientId: Option[String],
     execCountFile: java.nio.file.Path
 )
@@ -76,6 +77,7 @@ object BotConfig:
     val lastfmApiKey = envOr(dotenv, "LFM")
     val ninjaApiKey = envOr(dotenv, "NINJA")
     val weatherApiKey = envOr(dotenv, "WEATHER")
+    val restCountriesApiKey = envOr(dotenv, "REST_COUNTRIES")
     val unsplashClientId = envOr(dotenv, "UNSPLASH")
 
     val dataDir = java.nio.file.Path.of(sys.env.getOrElse("EX3_DATA_DIR", "."))
@@ -103,6 +105,7 @@ object BotConfig:
       lastfmApiKey = lastfmApiKey,
       ninjaApiKey = ninjaApiKey,
       weatherApiKey = weatherApiKey,
+      restCountriesApiKey = restCountriesApiKey,
       unsplashClientId = unsplashClientId,
       execCountFile = execFile
     )
