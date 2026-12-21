@@ -5,10 +5,17 @@ import com.exerinity.ex3.corpus.Corpus
 import com.exerinity.ex3.corpus.ExerinityCorpus
 import com.exerinity.ex3.services.{CloudflareAi, HttpJson}
 import net.dv8tion.jda.api.EmbedBuilder
+import net.dv8tion.jda.api.entities.Message
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
 import net.dv8tion.jda.api.interactions.commands.OptionType
 import net.dv8tion.jda.api.interactions.commands.build.{Commands, OptionData}
+import org.apache.pdfbox.Loader
+import org.apache.pdfbox.text.PDFTextStripper
+
 import java.awt.Color
+import java.io.ByteArrayInputStream
+import java.nio.charset.StandardCharsets
+import javax.swing.text.rtf.RTFEditorKit
 
 object SummariseCommand extends SlashCommand:
 
@@ -38,32 +45,42 @@ object SummariseCommand extends SlashCommand:
                 .editOriginalEmbeds(red("You must provide either text or a file to summarise :no_entry:"))
                 .queue()
             else
-              val inputText = fileOpt match
-                case Some(file) =>
-                  val name = file.getFileName.toLowerCase
-                  if !allowedExt.exists(name.endsWith) then
-                    event.getHook
-                      .editOriginalEmbeds(
-                        red("Allowed types are: .txt, .pdf, .srt, .vtt, .lrc, .rtf :no_entry:")
-                      )
-                      .queue()
-                    return
-                  else if file.getSize > 3 * 1024 * 1024 then
-                    event.getHook.editOriginalEmbeds(red("File size exceeds 3MB limit :no_entry:")).queue()
-                    return
-                  else
-                    try HttpJson.get(file.getUrl).body()
-                    catch
-                      case _: Throwable =>
-                        event.getHook.editOriginalEmbeds(red("Failed to read :no_entry:")).queue()
-                        return
-                case None => textOpt.get
-              if inputText == null || inputText.trim.isEmpty then
-                event.getHook.editOriginalEmbeds(red("Input text is empty :no_entry:")).queue()
-              else summarize(event, apiKey, accountId, inputText)
+              val input = fileOpt match
+                case Some(file) => readFile(file)
+                case None       => Right(textOpt.get)
+              input match
+                case Left(error) =>
+                  event.getHook.editOriginalEmbeds(red(error)).queue()
+                case Right(inputText) if inputText == null || inputText.trim.isEmpty =>
+                  event.getHook.editOriginalEmbeds(red("Input text is empty :no_entry:")).queue()
+                case Right(inputText) =>
+                  summarize(event, apiKey, accountId, inputText)
           ,
           _.printStackTrace()
         )
+
+  private def readFile(file: Message.Attachment): Either[String, String] =
+    val name = file.getFileName.toLowerCase
+    if !allowedExt.exists(name.endsWith) then Left("Allowed types are: .txt, .pdf, .srt, .vtt, .lrc, .rtf :no_entry:")
+    else if file.getSize > 3 * 1024 * 1024 then Left("File size exceeds 3MB limit :no_entry:")
+    else
+      try
+        val bytes = HttpJson.getBytes(file.getUrl).body()
+        if name.endsWith(".pdf") then Right(pdfText(bytes))
+        else if name.endsWith(".rtf") then Right(rtfText(bytes))
+        else Right(new String(bytes, StandardCharsets.UTF_8))
+      catch case _: Throwable => Left("Failed to read :no_entry:")
+
+  private def pdfText(bytes: Array[Byte]): String =
+    val document = Loader.loadPDF(bytes)
+    try PDFTextStripper().getText(document)
+    finally document.close()
+
+  private def rtfText(bytes: Array[Byte]): String =
+    val kit = RTFEditorKit()
+    val document = kit.createDefaultDocument()
+    kit.read(ByteArrayInputStream(bytes), document, 0)
+    document.getText(0, document.getLength)
 
   private def summarize(
       event: SlashCommandInteractionEvent,
