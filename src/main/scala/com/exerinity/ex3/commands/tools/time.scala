@@ -47,8 +47,9 @@ object TimeCommand extends SlashCommand:
 
     val timeOfDay =
       if hours < 5 || (hours == 5 && minutes < 30) then "night"
-      else if hours < 12 || (hours == 5 && minutes >= 30) then "morning"
-      else if hours < 16 then "afternoon"
+      else if hours < 12 then "morning"
+      else if hours < 17 then "afternoon"
+      else if hours < 21 then "evening"
       else "night"
 
     val h12 = hours % 12
