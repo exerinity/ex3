@@ -27,7 +27,7 @@ object MastodonCommand extends SlashCommand:
     event.deferReply().queue(
       _ =>
         val instance = event.getOption("instance").getAsString.toLowerCase.trim
-        val hostRegex = """^[a-z0-9-]+\.[a-z]{2,}$""".r
+        val hostRegex = """^([a-z0-9-]+\.)+[a-z]{2,}$""".r
         if hostRegex.findFirstIn(instance).isEmpty then
           event.getHook
             .editOriginalEmbeds(red("Invalid instance hostname provided :no_entry:"))
