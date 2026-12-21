@@ -1,6 +1,7 @@
 package com.exerinity.ex3.services
 
 import com.exerinity.ex3.config.BotConfig
+import net.dv8tion.jda.api.utils.data.DataObject
 
 import java.net.URI
 import java.net.http.{HttpClient, HttpRequest, HttpResponse}
@@ -12,8 +13,9 @@ final class WebhookReporter(config: BotConfig):
 
   def report(title: String, body: String): Unit =
     config.errorWebhookUrl.foreach { url =>
-      val payload =
-        s"""{"content":${jsonString(s"$title\n```\n$body\n```")}}"""
+      val header = title.take(200)
+      val clipped = body.take(2000 - header.length - 12)
+      val payload = DataObject.empty().put("content", s"$header\n```\n$clipped\n```").toString
       try
         val request = HttpRequest
           .newBuilder(URI.create(url))
@@ -24,11 +26,3 @@ final class WebhookReporter(config: BotConfig):
       catch
         case e: Exception => e.printStackTrace()
     }
-
-  private def jsonString(s: String): String =
-    "\"" + s
-        .replace("\\", "\\\\")
-        .replace("\"", "\\\"")
-        .replace("\n", "\\n")
-        .replace("\r", "\\r")
-      + "\""
