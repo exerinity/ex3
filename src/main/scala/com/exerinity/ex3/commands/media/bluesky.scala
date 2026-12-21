@@ -19,9 +19,11 @@ object BlueskyCommand extends SlashCommand:
 
   def name: String = "bluesky"
 
-  private val handlePattern: Regex = """^[a-zA-Z0-9-]+\.[a-zA-Z]{2,}$""".r
+  private val handlePattern: Regex = """^([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}$""".r
 
-  @volatile private var cachedJwt: Option[String] = None
+  private val jwtLifetimeMs = 60L * 60L * 1000L
+
+  @volatile private var cachedJwt: Option[(String, Long)] = None
 
   def data =
     Commands
@@ -55,7 +57,8 @@ object BlueskyCommand extends SlashCommand:
         )
 
   private def ensureSession(identifier: String, password: String): Option[String] =
-    cachedJwt.orElse:
+    val now = System.currentTimeMillis()
+    cachedJwt.filter((_, at) => now - at < jwtLifetimeMs).map(_._1).orElse:
       val body = DataObject.empty.put("identifier", identifier).put("password", password).toString
       val resp = HttpJson.postJsonWithResponse(
         "https://bsky.social/xrpc/com.atproto.server.createSession",
@@ -66,7 +69,7 @@ object BlueskyCommand extends SlashCommand:
         val token = DataObject.fromJson(resp.body()).getString("accessJwt", null)
         if token == null || token.isEmpty then None
         else
-          cachedJwt = Some(token)
+          cachedJwt = Some((token, now))
           Some(token)
 
   private def authHeader(jwt: String): Map[String, String] =
