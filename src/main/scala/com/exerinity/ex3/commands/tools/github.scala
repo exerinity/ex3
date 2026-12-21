@@ -60,8 +60,8 @@ object GithubCommand extends SlashCommand:
           .setColor(ExerinityCorpus.Accent)
           .setAuthor(
             ownerObj.getString("login", ""),
-            ownerObj.getString("avatar_url", ""),
-            ownerObj.getString("html_url", "")
+            ownerObj.getString("html_url", ""),
+            ownerObj.getString("avatar_url", "")
           )
           .setDescription(Option(data.getString("description", null)).getOrElse(""))
           .setUrl(data.getString("html_url", ""))
