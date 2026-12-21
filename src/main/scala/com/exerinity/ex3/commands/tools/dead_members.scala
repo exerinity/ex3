@@ -31,7 +31,14 @@ object DeadMembersCommand extends SlashCommand:
       )
 
   def execute(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
-    if !event.isFromGuild then return
+    if !event.isFromGuild then
+      event
+        .replyEmbeds(
+          EmbedBuilder().setColor(Color.RED).setDescription("This command can only be used in a server I'm in :no_entry:").build()
+        )
+        .setEphemeral(true)
+        .queue()
+      return
     val periodStr = event.getOption("period").getAsString
     val scanAll = Option(event.getOption("all-channels")).exists(_.getAsBoolean)
     DurationMs.parse(periodStr) match
@@ -71,7 +78,6 @@ object DeadMembersCommand extends SlashCommand:
       scanAll: Boolean
   ): Unit =
     try
-      Thread.sleep(3000)
       val cutoff = System.currentTimeMillis() - periodMs
       val lastActive = mutable.HashMap.empty[String, Long]
       def scanChannel(channel: MessageChannel): Unit =
@@ -80,7 +86,6 @@ object DeadMembersCommand extends SlashCommand:
             var scanned = 0
             val iter = tc.getIterableHistory().iterator()
             while iter.hasNext && scanned < 5000 do
-              Thread.sleep(500)
               val msg = iter.next()
               val prev = lastActive.getOrElse(msg.getAuthor.getId, 0L)
               val ts = msg.getTimeCreated.toInstant.toEpochMilli

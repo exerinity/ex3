@@ -54,20 +54,30 @@ object GuildCommand extends SlashCommand:
       event.replyEmbeds(red("This command can only be used in a server I am in :no_entry:")).queue()
       return
     val guildId =
-      Option(event.getOption("id")).map(_.getAsString).filter(_.nonEmpty).getOrElse(event.getGuild.getId)
-    val resp =
-      HttpJson.get(
-        s"https://discord.com/api/v10/guilds/$guildId?with_counts=true",
-        headers = Map("Authorization" -> s"Bot ${ctx.config.token}")
-      )
-    if resp.statusCode() >= 300 then
-      event.replyEmbeds(red("Something went wrong :thinking:")).setEphemeral(true).queue()
-    else
-      val data = DataObject.fromJson(resp.body())
-      if data.isNull("id") then
-        event.replyEmbeds(red("Insufficient data returned")).setEphemeral(true).queue()
-      else
-        replyGuildInfo(event, data)
+      Option(event.getOption("id")).map(_.getAsString.trim).filter(_.nonEmpty).getOrElse(event.getGuild.getId)
+    if !guildId.forall(_.isDigit) then
+      event.replyEmbeds(red("That is not a valid guild ID :no_entry:")).setEphemeral(true).queue()
+      return
+    event.deferReply().queue(
+      _ =>
+        try
+          val resp =
+            HttpJson.get(
+              s"https://discord.com/api/v10/guilds/$guildId?with_counts=true",
+              headers = Map("Authorization" -> s"Bot ${ctx.config.token}")
+            )
+          if resp.statusCode() >= 300 then
+            event.getHook.editOriginalEmbeds(red("Something went wrong :thinking:")).queue()
+          else
+            val data = DataObject.fromJson(resp.body())
+            if data.isNull("id") then
+              event.getHook.editOriginalEmbeds(red("Insufficient data returned")).queue()
+            else
+              replyGuildInfo(event, data)
+        catch case _: Throwable => event.getHook.editOriginalEmbeds(red("Something went wrong :thinking:")).queue()
+      ,
+      _.printStackTrace()
+    )
 
   private def replyGuildInfo(event: SlashCommandInteractionEvent, data: DataObject): Unit =
     val gid = data.getString("id")
@@ -148,9 +158,9 @@ object GuildCommand extends SlashCommand:
       splashURL.map(u => ("Splash", u)),
       discoverySplashURL.map(u => ("Discovery splash", u))
     ).flatten.map { case (label, url) => Button.link(url, label) }
-    val hook = event.replyEmbeds(embeds.asJava).setEphemeral(false)
-    if buttons.nonEmpty then hook.setComponents(ActionRow.of(buttons*)).queue()
-    else hook.queue()
+    val edit = event.getHook.editOriginalEmbeds(embeds.asJava)
+    if buttons.nonEmpty then edit.setComponents(ActionRow.of(buttons*)).queue()
+    else edit.queue()
 
   private def channelField(
       label: String,
