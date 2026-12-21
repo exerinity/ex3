@@ -39,7 +39,7 @@ object UserCommand extends SlashCommand:
 
   def data =
     Commands
-      .slash(name, "🟩 TOOLS: ")
+      .slash(name, "🟩 TOOLS: get info on a user")
       .addSubcommands(
         new SubcommandData("banner", "🟩 TOOLS: get a user's banner").addOptions(
           OptionData(OptionType.USER, "user", "user to get banner from - if left blank, it will return your own", false)
