@@ -12,6 +12,8 @@ import net.dv8tion.jda.api.utils.FileUpload
 import net.dv8tion.jda.api.utils.data.DataObject
 
 import java.awt.Color
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
 
 object MinecraftCommand extends SlashCommand:
 
@@ -23,15 +25,15 @@ object MinecraftCommand extends SlashCommand:
       .addOptions(OptionData(OptionType.STRING, "username", "the Minecraft username to look up", true))
 
   def execute(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
-    val username = event.getOption("username").getAsString
-    try
-      val profileResp =
-        HttpJson.get(s"https://api.mojang.com/users/profiles/minecraft/$username")
-      if profileResp.statusCode() != 200 then
-        event.replyEmbeds(red("No results :no_entry:")).queue()
-      else
-        event.deferReply().queue(
-          _ =>
+    val username = URLEncoder.encode(event.getOption("username").getAsString.trim, StandardCharsets.UTF_8)
+    event.deferReply().queue(
+      _ =>
+        try
+          val profileResp =
+            HttpJson.get(s"https://api.mojang.com/users/profiles/minecraft/$username")
+          if profileResp.statusCode() != 200 then
+            event.getHook.editOriginalEmbeds(red("No results :no_entry:")).queue()
+          else
             val data = DataObject.fromJson(profileResp.body())
             val uuid = data.getString("id")
             val name = data.getString("name")
@@ -60,10 +62,10 @@ object MinecraftCommand extends SlashCommand:
                 FileUpload.fromData(av3, "skin.png")
               )
               .queue()
-          ,
-          _.printStackTrace()
-        )
-    catch
-      case _: Throwable => ()
+        catch
+          case _: Throwable => event.getHook.editOriginalEmbeds(red("Failed to look up that user :no_entry:")).queue()
+      ,
+      _.printStackTrace()
+    )
 
   private def red(text: String) = EmbedBuilder().setColor(Color.RED).setDescription(text).build()

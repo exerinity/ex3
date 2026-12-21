@@ -33,51 +33,55 @@ object ThumbnailCommand extends SlashCommand:
       case Some(apiKey) =>
         val query = event.getOption("query").getAsString
         val enc = URLEncoder.encode(query, StandardCharsets.UTF_8)
-        try
-          val data =
-            DataObject.fromJson(
-              HttpJson
-                .get(
-                  s"https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=15&q=$enc&key=$apiKey"
-                )
-                .body()
-            )
-          val items = data.getArray("items")
-          if items == null || items.isEmpty then event.replyEmbeds(red("No results :no_entry:")).queue()
-          else
-            val menu =
-              StringSelectMenu
-                .create("select_thumbnail")
-                .setPlaceholder("Choose a video")
-                .setMaxValues(1)
-            val entries = (0 until items.length()).map { i =>
-              val v = items.getObject(i)
-              val id = v.getObject("id").getString("videoId")
-              val sn = v.getObject("snippet")
-              menu.addOption(sn.getString("title", "").take(100), id, sn.getString("channelTitle", "").take(50))
-              ComponentSessions.ThumbnailItem(
-                id,
-                sn.getString("title", ""),
-                sn.getString("channelTitle", "")
-              )
-            }
-            val row = ActionRow.of(menu.build())
-            event
-              .replyEmbeds(
-                EmbedBuilder().setColor(ExerinityCorpus.Accent).setDescription("Select a video...").build()
-              )
-              .setComponents(row)
-              .queue { hook =>
-                hook.retrieveOriginal().queue { message =>
-                  ComponentSessions.putThumbnail(
-                    message.getIdLong,
-                    ComponentSessions.ThumbnailSession(event.getUser.getIdLong, entries),
-                    60000L
-                  )
-                }
-              }
-        catch
-          case _: Throwable => event.replyEmbeds(red("No results :no_entry:")).queue()
+        event.deferReply().queue(
+          _ =>
+            try search(event, enc, apiKey)
+            catch case _: Throwable => event.getHook.editOriginalEmbeds(red("No results :no_entry:")).queue()
+          ,
+          _.printStackTrace()
+        )
+
+  private def search(event: SlashCommandInteractionEvent, enc: String, apiKey: String): Unit =
+    val data =
+      DataObject.fromJson(
+        HttpJson
+          .get(
+            s"https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=15&q=$enc&key=$apiKey"
+          )
+          .body()
+      )
+    val items = data.getArray("items")
+    if items == null || items.isEmpty then event.getHook.editOriginalEmbeds(red("No results :no_entry:")).queue()
+    else
+      val menu =
+        StringSelectMenu
+          .create("select_thumbnail")
+          .setPlaceholder("Choose a video")
+          .setMaxValues(1)
+      val entries = (0 until items.length()).map { i =>
+        val v = items.getObject(i)
+        val id = v.getObject("id").getString("videoId")
+        val sn = v.getObject("snippet")
+        menu.addOption(sn.getString("title", "").take(100), id, sn.getString("channelTitle", "").take(50))
+        ComponentSessions.ThumbnailItem(
+          id,
+          sn.getString("title", ""),
+          sn.getString("channelTitle", "")
+        )
+      }
+      val row = ActionRow.of(menu.build())
+      event.getHook
+        .editOriginalEmbeds(
+          EmbedBuilder().setColor(ExerinityCorpus.Accent).setDescription("Select a video...").build()
+        )
+        .setComponents(row)
+        .queue { message =>
+          ComponentSessions.putThumbnail(
+            message.getIdLong,
+            ComponentSessions.ThumbnailSession(event.getUser.getIdLong, entries),
+            60000L
+          )
+        }
 
   def onVideoSelect(event: StringSelectInteractionEvent): Unit =
     val session = ComponentSessions.getThumbnail(event.getMessageIdLong)
@@ -85,7 +89,7 @@ object ThumbnailCommand extends SlashCommand:
     val videoId = event.getValues.get(0)
     val selected = session.items.find(_.videoId == videoId).getOrElse(session.items.head)
     val footer =
-      s"If you see nothing, the thumbnail might still be processing, this uses 'maxresdefault.jpg', others might have loaded\n720: https://i.ytimg.com/vi/$videoId/hqdefault.jpg\n480: https://i.ytimg.com/vi/$videoId/mqdefault.jpg\n360: https://i.ytimg.com/vi/$videoId/sddefault.jpg\n120: https://i.ytimg.com/vi/$videoId/default.jpg"
+      s"If you see nothing, the thumbnail might still be processing, this uses 'maxresdefault.jpg', others might have loaded\n640x480: https://i.ytimg.com/vi/$videoId/sddefault.jpg\n480x360: https://i.ytimg.com/vi/$videoId/hqdefault.jpg\n320x180: https://i.ytimg.com/vi/$videoId/mqdefault.jpg\n120x90: https://i.ytimg.com/vi/$videoId/default.jpg"
     val embed = EmbedBuilder()
       .setColor(ExerinityCorpus.Accent)
       .setFooter(footer)

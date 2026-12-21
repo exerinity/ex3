@@ -50,18 +50,22 @@ object HackernewsCommand extends SlashCommand:
   def execute(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
     event.deferReply().queue(
       _ =>
-        event.getSubcommandName match
-          case "news" =>
-            if !event.isFromGuild then
-              event.getHook
-                .editOriginalEmbeds(red("This subcommand is only available in a server :no_entry:"))
-                .queue()
-            else handleNews(event)
-          case "user"   => handleUser(event)
-          case "item"   => handleItem(event)
-          case "search" => handleSearch(event)
-          case "latest" => handleLatest(event)
-          case _        => ()
+        try
+          event.getSubcommandName match
+            case "news" =>
+              if !event.isFromGuild then
+                event.getHook
+                  .editOriginalEmbeds(red("This subcommand is only available in a server :no_entry:"))
+                  .queue()
+              else handleNews(event)
+            case "user"   => handleUser(event)
+            case "item"   => handleItem(event)
+            case "search" => handleSearch(event)
+            case "latest" => handleLatest(event)
+            case _        => ()
+        catch
+          case _: Throwable =>
+            event.getHook.editOriginalEmbeds(red("Failed to reach hn :no_entry:")).queue()
       ,
       _.printStackTrace()
     )
@@ -121,7 +125,7 @@ object HackernewsCommand extends SlashCommand:
     s"[Link](https://news.ycombinator.com/item?id=${s.id}) | Score: ${s.score} | Comments: ${s.descendants}\nBy: ${s.by}$src"
 
   private def handleUser(event: SlashCommandInteractionEvent): Unit =
-    val username = event.getOption("username").getAsString
+    val username = URLEncoder.encode(event.getOption("username").getAsString.trim, StandardCharsets.UTF_8)
     val resp = HttpJson.get(s"https://hacker-news.firebaseio.com/v0/user/$username.json")
     if resp.statusCode() >= 300 then fail(event)
     else

@@ -47,7 +47,10 @@ object AnimalCommand extends SlashCommand:
                 EmbedBuilder().setDescription("Here you go:").setColor(ExerinityCorpus.Accent).setImage(image).build()
               event.getHook.editOriginalEmbeds(embed).queue()
             catch
-              case _: Throwable => ()
+              case _: Throwable =>
+                event.getHook
+                  .editOriginalEmbeds(EmbedBuilder().setColor(Color.RED).setDescription("Failed to get a photo :no_entry:").build())
+                  .queue()
           case _ =>
             event.getHook.editOriginal("How did you even get this?").queue()
       ,

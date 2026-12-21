@@ -22,7 +22,7 @@ object RandomScreenshotCommand extends SlashCommand:
           val url = data.getObject("payload").getString("screenUrl")
           event.getHook.editOriginal(url).queue()
         catch
-          case _: Throwable => ()
+          case _: Throwable => event.getHook.editOriginal("Failed to get a screenshot :no_entry:").queue()
       ,
       _.printStackTrace()
     )

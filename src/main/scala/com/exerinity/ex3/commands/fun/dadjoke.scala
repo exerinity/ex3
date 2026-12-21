@@ -22,7 +22,7 @@ object DadjokeCommand extends SlashCommand:
 
   def data =
     Commands
-      .slash(name, "🟨 FUN: ")
+      .slash(name, "🟨 FUN: get or search dad jokes")
       .addSubcommands(
         new SubcommandData("get", "🟨 FUN: get a random dad joke"),
         new SubcommandData("search", "🟨 FUN: search dad jokes").addOptions(
@@ -31,6 +31,15 @@ object DadjokeCommand extends SlashCommand:
       )
 
   def execute(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
+    event.deferReply().queue(
+      _ =>
+        try run(event)
+        catch case _: Throwable => fail(event, "Could not fetch - try again later?")
+      ,
+      _.printStackTrace()
+    )
+
+  private def run(event: SlashCommandInteractionEvent): Unit =
     event.getSubcommandName match
       case "get" =>
         val response = HttpJson.get(
@@ -41,7 +50,7 @@ object DadjokeCommand extends SlashCommand:
           fail(event, "Could not fetch a joke right now")
         else
           val embed = EmbedBuilder().setColor(ExerinityCorpus.Accent).setDescription(response.body()).build()
-          event.replyEmbeds(embed).queue()
+          event.getHook.editOriginalEmbeds(embed).queue()
       case "search" =>
         val query = event.getOption("query").getAsString
         val encoded = URLEncoder.encode(query, StandardCharsets.UTF_8)
@@ -60,7 +69,7 @@ object DadjokeCommand extends SlashCommand:
             val jokes = objectsIn(data.getArray("results")).flatMap(o => optString(o, "joke"))
             val text = jokes.mkString("\n\n").take(4096)
             val embed = EmbedBuilder().setColor(ExerinityCorpus.Accent).setDescription(text).build()
-            event.replyEmbeds(embed).queue()
+            event.getHook.editOriginalEmbeds(embed).queue()
       case _ => ()
 
   private def objectsIn(array: DataArray): Seq[DataObject] =
@@ -72,4 +81,4 @@ object DadjokeCommand extends SlashCommand:
 
   private def fail(event: SlashCommandInteractionEvent, text: String): Unit =
     val embed = EmbedBuilder().setColor(Color.RED).setDescription(text).build()
-    event.replyEmbeds(embed).queue()
+    event.getHook.editOriginalEmbeds(embed).queue()

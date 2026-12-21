@@ -39,38 +39,43 @@ object NewsCommand extends SlashCommand:
       case Some(apiKey) =>
         val query = event.getOption("query").getAsString
         val enc = URLEncoder.encode(query, StandardCharsets.UTF_8)
-        try
-          val arr = net.dv8tion.jda.api.utils.data.DataObject
-            .fromJson(HttpJson.get(s"https://newsapi.org/v2/everything?q=$enc&apiKey=$apiKey").body())
-            .getArray("articles")
-          if arr == null || arr.isEmpty then event.replyEmbeds(red("No results :no_entry:")).queue()
-          else
-            val articles = (0 until arr.length()).map { i =>
-              val a = arr.getObject(i)
-              val src = a.getObject("source")
-              ComponentSessions.NewsArticle(
-                src.getString("name", ""),
-                a.getString("title", ""),
-                Option(a.getString("content", null)).getOrElse("No content ??"),
-                Option(a.getString("url", null)).getOrElse("https://google.com"),
-                Option(a.getString("urlToImage", null))
-              )
-            }.toSeq
-            val embed = buildEmbed(articles, 0)
-            val row = ActionRow.of(
-              Button.primary("previous", "Previous"),
-              Button.primary("next", "Next")
-            )
-            event.replyEmbeds(embed).setComponents(row).queue { hook =>
-              hook.retrieveOriginal().queue { message =>
-                ComponentSessions.putNews(
-                  message.getIdLong,
-                  ComponentSessions.NewsSession(event.getUser.getIdLong, articles, 0),
-                  60000L
-                )
-              }
-            }
-        catch case _: Throwable => ()
+        event.deferReply().queue(
+          _ =>
+            try search(event, enc, apiKey)
+            catch case _: Throwable => event.getHook.editOriginalEmbeds(red("Failed to search news :no_entry:")).queue()
+          ,
+          _.printStackTrace()
+        )
+
+  private def search(event: SlashCommandInteractionEvent, enc: String, apiKey: String): Unit =
+    val arr = net.dv8tion.jda.api.utils.data.DataObject
+      .fromJson(HttpJson.get(s"https://newsapi.org/v2/everything?q=$enc&apiKey=$apiKey").body())
+      .getArray("articles")
+    if arr == null || arr.isEmpty then event.getHook.editOriginalEmbeds(red("No results :no_entry:")).queue()
+    else
+      val articles = (0 until arr.length()).map { i =>
+        val a = arr.getObject(i)
+        val src = a.getObject("source")
+        ComponentSessions.NewsArticle(
+          src.getString("name", ""),
+          a.getString("title", ""),
+          Option(a.getString("content", null)).getOrElse("No content ??"),
+          Option(a.getString("url", null)).getOrElse("https://google.com"),
+          Option(a.getString("urlToImage", null))
+        )
+      }.toSeq
+      val embed = buildEmbed(articles, 0)
+      val row = ActionRow.of(
+        Button.primary("previous", "Previous"),
+        Button.primary("next", "Next")
+      )
+      event.getHook.editOriginalEmbeds(embed).setComponents(row).queue { message =>
+        ComponentSessions.putNews(
+          message.getIdLong,
+          ComponentSessions.NewsSession(event.getUser.getIdLong, articles, 0),
+          60000L
+        )
+      }
 
   def onPageButton(event: ButtonInteractionEvent): Unit =
     val session = ComponentSessions.getNews(event.getMessageIdLong)
