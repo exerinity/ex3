@@ -1,7 +1,9 @@
 # ex3.scala
-This is the open release of the 2026 Scala rewrite of my Discord bot [ex3](https://ex3.exerinity.com), which was originally written in Discord.js since 2021. This is written in Scala 3, runs JDA 5, runs on the JVM, all the usual stuff...
+This is the 2026 Scala rewrite of my Discord bot [ex3](https://ex3.exerinity.com), which was originally written in Discord.js since 2021. This is written in Scala 3, runs JDA 5, runs on the JVM, all the usual stuff
 
-This repo is not intended for self-hosting or contributing, it is mostly just to showcase how it works
+This repo is not intended for self-hosting or contributing, it is mostly just to showcase how it works...
+
+To learn more about ex3, see its commands, and more, visit [ex3.exerinity.com](https://ex3.exerinity.com) or the project page on my site: https://exerinity.com/work/ex3
 
 ## Libraries
 - [Scala](https://www.scala-lang.org/) 3.3.6
@@ -12,7 +14,4 @@ This repo is not intended for self-hosting or contributing, it is mostly just to
 - [sbt-assembly](https://github.com/sbt/sbt-assembly) 2.3.1
 
 ## License
-ex3.scala is available under the [MIT License](LICENSE)
-
-## where ex3.js code?
-No
+ex3 is available under the [MIT License](LICENSE)
