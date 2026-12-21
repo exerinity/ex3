@@ -15,6 +15,8 @@ import com.exerinity.ex3.services.{ExecCounter, WebhookReporter}
 import net.dv8tion.jda.api.JDA
 import net.dv8tion.jda.api.requests.GatewayIntent
 
+import java.util.concurrent.Executors
+
 object BotRuntime:
 
   def start(config: BotConfig, startedAtMs: Long, reporter: WebhookReporter): JDA =
@@ -22,6 +24,8 @@ object BotRuntime:
     val jda = net.dv8tion.jda.api.JDABuilder
       .createDefault(config.token)
       .enableIntents(GatewayIntent.GUILD_MEMBERS)
+      .setEventPool(Executors.newVirtualThreadPerTaskExecutor(), true)
+      .setCallbackPool(Executors.newVirtualThreadPerTaskExecutor(), true)
       .build()
 
     val ctx = Corpus(jda, config, execCounter, startedAtMs)
