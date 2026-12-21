@@ -20,7 +20,7 @@ object LastfmCommand extends SlashCommand:
 
   def data =
     Commands
-      .slash(name, "🟪 MEDIA: get info on a Last.fm user")
+      .slash(name, "🟦 MUSIC: get info on a Last.fm user")
       .addOptions(
         OptionData(OptionType.STRING, "username", "the username", true),
         OptionData(OptionType.BOOLEAN, "only_latest", "show only now playing or latest song"),
@@ -41,35 +41,49 @@ object LastfmCommand extends SlashCommand:
             .queue()
         else
           val enc = URLEncoder.encode(user, StandardCharsets.UTF_8)
-          try
-            val uinf =
-              DataObject.fromJson(
-                HttpJson
-                  .get(
-                    s"https://ws.audioscrobbler.com/2.0/?method=user.getInfo&user=$enc&api_key=$key&format=json"
-                  )
-                  .body()
-              )
-            if !uinf.isNull("error") then
-              event.reply(s"Error: ${uinf.getObject("error").getString("message", "")}").queue()
-            else
-              val rin = DataObject.fromJson(
-                HttpJson
-                  .get(
-                    s"https://ws.audioscrobbler.com/2.0/?method=user.getRecentTracks&user=$enc&api_key=$key&limit=5&format=json"
-                  )
-                  .body()
-              )
-              val usr = uinf.getObject("user")
-              val tracks = rin.getObject("recenttracks").getArray("track")
-              val embed1 = buildListEmbed(usr, tracks)
-              val embed2 = buildLatestEmbed(usr, tracks)
-              if !show2 && !show3 then event.replyEmbeds(embed1, embed2.build()).queue()
-              else if show2 then
-                embed2.setTitle(usr.getString("name", user)).setUrl(usr.getString("url", ""))
-                event.replyEmbeds(embed2.build()).queue()
-              else event.replyEmbeds(embed1).queue()
-          catch case _: Throwable => event.replyEmbeds(red("Failed to load :no_entry:")).queue()
+          event.deferReply().queue(
+            _ =>
+              try lookup(event, user, enc, key, show2, show3)
+              catch case _: Throwable => event.getHook.editOriginalEmbeds(red("Failed to load :no_entry:")).queue()
+            ,
+            _.printStackTrace()
+          )
+
+  private def lookup(
+      event: SlashCommandInteractionEvent,
+      user: String,
+      enc: String,
+      key: String,
+      show2: Boolean,
+      show3: Boolean
+  ): Unit =
+    val uinf =
+      DataObject.fromJson(
+        HttpJson
+          .get(
+            s"https://ws.audioscrobbler.com/2.0/?method=user.getInfo&user=$enc&api_key=$key&format=json"
+          )
+          .body()
+      )
+    if !uinf.isNull("error") then
+      event.getHook.editOriginal(s"Error: ${uinf.getObject("error").getString("message", "")}").queue()
+    else
+      val rin = DataObject.fromJson(
+        HttpJson
+          .get(
+            s"https://ws.audioscrobbler.com/2.0/?method=user.getRecentTracks&user=$enc&api_key=$key&limit=5&format=json"
+          )
+          .body()
+      )
+      val usr = uinf.getObject("user")
+      val tracks = rin.getObject("recenttracks").getArray("track")
+      val embed1 = buildListEmbed(usr, tracks)
+      val embed2 = buildLatestEmbed(usr, tracks)
+      if !show2 && !show3 then event.getHook.editOriginalEmbeds(embed1, embed2.build()).queue()
+      else if show2 then
+        embed2.setTitle(usr.getString("name", user)).setUrl(usr.getString("url", ""))
+        event.getHook.editOriginalEmbeds(embed2.build()).queue()
+      else event.getHook.editOriginalEmbeds(embed1).queue()
 
   private def buildListEmbed(usr: DataObject, tracks: DataArray): net.dv8tion.jda.api.entities.MessageEmbed =
     val thumb =
@@ -89,7 +103,7 @@ object LastfmCommand extends SlashCommand:
       .setColor(ExerinityCorpus.Accent)
       .setTitle(usr.getString("name", ""))
       .setUrl(usr.getString("url", ""))
-      .setThumbnail(thumb)
+      .setThumbnail(Option(thumb).filter(_.nonEmpty).orNull)
     embed.addField("Scrobbles", usr.getString("playcount", "N/A"), true)
     embed.addField("Tracks", usr.getString("track_count", "N/A"), true)
     embed.addField("Albums", usr.getString("album_count", "N/A"), true)
@@ -115,7 +129,7 @@ object LastfmCommand extends SlashCommand:
       embed.setDescription(
         s"**[${latest.getString("name", "")}](${latest.getString("url", "#")})** by **$artist** from the album **$album**\n"
       )
-      embed.setThumbnail(imageUrl(latest.getArray("image"), "extralarge"))
+      embed.setThumbnail(Option(imageUrl(latest.getArray("image"), "extralarge")).filter(_.nonEmpty).orNull)
     embed
 
   private def imageUrl(images: DataArray, size: String): String =

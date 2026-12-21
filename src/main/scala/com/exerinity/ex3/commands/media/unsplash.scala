@@ -42,48 +42,52 @@ object UnsplashCommand extends SlashCommand:
           )
           .queue()
       case Some(clientId) =>
-        try
-          val query = event.getOption("query").getAsString
-          val enc = URLEncoder.encode(query, StandardCharsets.UTF_8)
-          val results =
-            net.dv8tion.jda.api.utils.data.DataObject
-              .fromJson(
-                HttpJson
-                  .get(
-                    s"https://api.unsplash.com/search/photos?query=$enc&per_page=5&client_id=$clientId"
-                  )
-                  .body()
-              )
-              .getArray("results")
-          if results == null || results.isEmpty then
-            event.reply("No content found").setEphemeral(true).queue()
-          else
-            val images = (0 until results.length()).map { i =>
-              val img = results.getObject(i)
-              val user = img.getObject("user")
-              ComponentSessions.UnsplashImage(
-                img.getString("alt_description", "Untitled"),
-                img.getObject("urls").getString("regular", ""),
-                user.getString("name", ""),
-                user.getObject("profile_image").getString("small", ""),
-                user.getObject("links").getString("html", "")
-              )
-            }
-            val row = ActionRow.of(
-              Button.primary("unsplash_previous", "Previous"),
-              Button.primary("unsplash_next", "Next")
+        event.deferReply().queue(
+          _ =>
+            try search(event, clientId)
+            catch case _: Throwable => event.getHook.editOriginal("An error occurred while fetching").queue()
+          ,
+          _.printStackTrace()
+        )
+
+  private def search(event: SlashCommandInteractionEvent, clientId: String): Unit =
+    val query = event.getOption("query").getAsString
+    val enc = URLEncoder.encode(query, StandardCharsets.UTF_8)
+    val results =
+      net.dv8tion.jda.api.utils.data.DataObject
+        .fromJson(
+          HttpJson
+            .get(
+              s"https://api.unsplash.com/search/photos?query=$enc&per_page=5&client_id=$clientId"
             )
-            event.replyEmbeds(buildEmbed(images, 0)).setComponents(row).queue { hook =>
-              hook.retrieveOriginal().queue { message =>
-                ComponentSessions.putUnsplash(
-                  message.getIdLong,
-                  ComponentSessions.UnsplashSession(event.getUser.getIdLong, images, 0),
-                  60000L
-                )
-              }
-            }
-        catch
-          case _: Throwable => event.reply("An error occurred while fetching the items").queue()
+            .body()
+        )
+        .getArray("results")
+    if results == null || results.isEmpty then
+      event.getHook.editOriginal("No content found").queue()
+    else
+      val images = (0 until results.length()).map { i =>
+        val img = results.getObject(i)
+        val user = img.getObject("user")
+        ComponentSessions.UnsplashImage(
+          img.getString("alt_description", "Untitled"),
+          img.getObject("urls").getString("regular", ""),
+          user.getString("name", ""),
+          user.getObject("profile_image").getString("small", ""),
+          user.getObject("links").getString("html", "")
+        )
+      }
+      val row = ActionRow.of(
+        Button.primary("unsplash_previous", "Previous"),
+        Button.primary("unsplash_next", "Next")
+      )
+      event.getHook.editOriginalEmbeds(buildEmbed(images, 0)).setComponents(row).queue { message =>
+        ComponentSessions.putUnsplash(
+          message.getIdLong,
+          ComponentSessions.UnsplashSession(event.getUser.getIdLong, images, 0),
+          60000L
+        )
+      }
 
   def onPageButton(event: ButtonInteractionEvent): Unit =
     val session = ComponentSessions.getUnsplash(event.getMessageIdLong)

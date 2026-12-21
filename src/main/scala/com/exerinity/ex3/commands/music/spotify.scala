@@ -64,15 +64,24 @@ object SpotifyCommand extends SlashCommand:
           _.printStackTrace()
         )
 
+  @volatile private var cachedToken: Option[(String, Long)] = None
+
   private def accessToken(id: String, secret: String): Option[String] =
-    val basic = Base64.getEncoder.encodeToString(s"$id:$secret".getBytes(StandardCharsets.UTF_8))
-    val resp = HttpJson.postForm(
-      "https://accounts.spotify.com/api/token",
-      "grant_type=client_credentials",
-      headers = Map("Authorization" -> s"Basic $basic")
-    )
-    if resp.statusCode() >= 300 then None
-    else Option(DataObject.fromJson(resp.body()).getString("access_token", null)).filter(_.nonEmpty)
+    cachedToken.filter((_, expiresAt) => System.currentTimeMillis() < expiresAt).map(_._1).orElse {
+      val basic = Base64.getEncoder.encodeToString(s"$id:$secret".getBytes(StandardCharsets.UTF_8))
+      val resp = HttpJson.postForm(
+        "https://accounts.spotify.com/api/token",
+        "grant_type=client_credentials",
+        headers = Map("Authorization" -> s"Basic $basic")
+      )
+      if resp.statusCode() >= 300 then None
+      else
+        val data = DataObject.fromJson(resp.body())
+        val token = Option(data.getString("access_token", null)).filter(_.nonEmpty)
+        val expiresAt = System.currentTimeMillis() + (data.getLong("expires_in", 3600L) - 60L) * 1000L
+        token.foreach(t => cachedToken = Some((t, expiresAt)))
+        token
+    }
 
   private def auth(token: String): Map[String, String] = Map("Authorization" -> s"Bearer $token")
 
@@ -226,9 +235,8 @@ object SpotifyCommand extends SlashCommand:
     else Some(images.getObject(0).getString("url"))
 
   private def durate(ms: Int): String =
-    val minutes = ms / 60000
-    val seconds = ((ms % 60000) / 1000.0).round.toInt
-    f"$minutes:$seconds%02d"
+    val total = (ms / 1000.0).round.toInt
+    f"${total / 60}:${total % 60}%02d"
 
   private def optStr(o: DataObject, key: String): Option[String] =
     if o.isNull(key) then None

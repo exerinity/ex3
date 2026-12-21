@@ -34,38 +34,45 @@ object WeatherCommand extends SlashCommand:
         val query = event.getOption("location").getAsString
         val eph = Option(event.getOption("ephemeral")).exists(_.getAsBoolean)
         val enc = URLEncoder.encode(query, StandardCharsets.UTF_8)
-        try
-          val data =
-            DataObject.fromJson(
-              HttpJson
-                .get(s"https://api.openweathermap.org/data/2.5/weather?q=$enc&appid=$apiKey&units=metric")
-                .body()
-            )
-          if data.getInt("cod", 200) == 404 then
-            event.replyEmbeds(red("No results :no_entry:")).setEphemeral(eph).queue()
-          else
-            val weather = data.getArray("weather").getObject(0)
-            val main = data.getObject("main")
-            val wind = data.getObject("wind")
-            val sys = data.getObject("sys")
-            val tempC = main.getDouble("temp")
-            val feelsC = main.getDouble("feels_like")
-            val tempF = tempC * 9.0 / 5.0 + 32.0
-            val feelsF = feelsC * 9.0 / 5.0 + 32.0
-            val icon = weather.getString("icon", "")
-            val embed = EmbedBuilder()
-              .setTitle(data.getString("name", query))
-              .setThumbnail(s"https://flagcdn.com/w320/${sys.getString("country", "").toLowerCase}.png")
-              .setColor(ExerinityCorpus.Accent)
-              .setAuthor("Weather", s"https://openweathermap.org/img/wn/$icon.png", "https://openweathermap.org")
-              .setDescription(weather.getString("description", ""))
-              .addField("Temperature", f"$tempC%.1f°C / $tempF%.1f°F", false)
-              .addField("Feels like", f"$feelsC%.1f°C / $feelsF%.1f°F", false)
-              .addField("Humidity", s"${main.getInt("humidity")}%", false)
-              .addField("Wind speed", s"${wind.getDouble("speed")}m/s", false)
-              .build()
-            event.replyEmbeds(embed).setEphemeral(eph).queue()
-        catch
-          case _: Throwable => event.replyEmbeds(red("No results :no_entry:")).setEphemeral(eph).queue()
+        event.deferReply(eph).queue(
+          _ =>
+            try lookup(event, query, enc, apiKey)
+            catch case _: Throwable => event.getHook.editOriginalEmbeds(red("No results :no_entry:")).queue()
+          ,
+          _.printStackTrace()
+        )
+
+  private def lookup(event: SlashCommandInteractionEvent, query: String, enc: String, apiKey: String): Unit =
+    val data =
+      DataObject.fromJson(
+        HttpJson
+          .get(s"https://api.openweathermap.org/data/2.5/weather?q=$enc&appid=$apiKey&units=metric")
+          .body()
+      )
+    if data.getInt("cod", 200) == 404 then
+      event.getHook.editOriginalEmbeds(red("No results :no_entry:")).queue()
+    else
+      val weather = data.getArray("weather").getObject(0)
+      val main = data.getObject("main")
+      val wind = data.getObject("wind")
+      val sys = data.getObject("sys")
+      val tempC = main.getDouble("temp")
+      val feelsC = main.getDouble("feels_like")
+      val tempF = tempC * 9.0 / 5.0 + 32.0
+      val feelsF = feelsC * 9.0 / 5.0 + 32.0
+      val icon = weather.getString("icon", "")
+      val country = sys.getString("country", "").toLowerCase
+      val embed = EmbedBuilder()
+        .setTitle(data.getString("name", query))
+        .setThumbnail(if country.isEmpty then null else s"https://flagcdn.com/w320/$country.png")
+        .setColor(ExerinityCorpus.Accent)
+        .setAuthor("Weather", "https://openweathermap.org", s"https://openweathermap.org/img/wn/$icon.png")
+        .setDescription(weather.getString("description", ""))
+        .addField("Temperature", f"$tempC%.1f°C / $tempF%.1f°F", false)
+        .addField("Feels like", f"$feelsC%.1f°C / $feelsF%.1f°F", false)
+        .addField("Humidity", s"${main.getInt("humidity")}%", false)
+        .addField("Wind speed", s"${wind.getDouble("speed")}m/s", false)
+        .build()
+      event.getHook.editOriginalEmbeds(embed).queue()
 
   private def red(text: String) = EmbedBuilder().setColor(Color.RED).setDescription(text).build()

@@ -31,30 +31,37 @@ object WhoisCommand extends SlashCommand:
   def execute(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
     val domain = normalizeDomain(event.getOption("domain").getAsString)
     val encoded = URLEncoder.encode(domain, StandardCharsets.UTF_8)
-    try
-      val resp =
-        HttpJson.get(s"https://rdap.org/domain/$encoded", headers = Map("User-Agent" -> UserAgent))
-      resp.statusCode() match
-        case 404 =>
-          event
-            .replyEmbeds(
-              EmbedBuilder()
-                .setTitle(domain)
-                .setColor(ExerinityCorpus.Accent)
-                .setDescription("No WHOIS data found for this domain")
-                .build()
-            )
-            .queue()
-        case code if code >= 300 =>
-          event.replyEmbeds(errorEmbed("RDAP request failed :x:")).queue()
-        case 200 =>
-          val data = DataObject.fromJson(resp.body())
-          replyFromRdap(event, domain, data)
-        case _ =>
-          event.replyEmbeds(errorEmbed("RDAP request failed :x:")).queue()
-    catch
-      case _: Throwable =>
-        event.replyEmbeds(errorEmbed("RDAP request failed :x:")).queue()
+    event.deferReply().queue(
+      _ =>
+        try lookup(event, domain, encoded)
+        catch
+          case _: Throwable =>
+            event.getHook.editOriginalEmbeds(errorEmbed("RDAP request failed :x:")).queue()
+      ,
+      _.printStackTrace()
+    )
+
+  private def lookup(event: SlashCommandInteractionEvent, domain: String, encoded: String): Unit =
+    val resp =
+      HttpJson.get(s"https://rdap.org/domain/$encoded", headers = Map("User-Agent" -> UserAgent))
+    resp.statusCode() match
+      case 404 =>
+        event.getHook
+          .editOriginalEmbeds(
+            EmbedBuilder()
+              .setTitle(domain)
+              .setColor(ExerinityCorpus.Accent)
+              .setDescription("No WHOIS data found for this domain")
+              .build()
+          )
+          .queue()
+      case code if code >= 300 =>
+        event.getHook.editOriginalEmbeds(errorEmbed("RDAP request failed :x:")).queue()
+      case 200 =>
+        val data = DataObject.fromJson(resp.body())
+        replyFromRdap(event, domain, data)
+      case _ =>
+        event.getHook.editOriginalEmbeds(errorEmbed("RDAP request failed :x:")).queue()
 
   private def replyFromRdap(
       event: SlashCommandInteractionEvent,
@@ -75,7 +82,7 @@ object WhoisCommand extends SlashCommand:
     val embed = EmbedBuilder().setTitle(queried).setColor(ExerinityCorpus.Accent).setUrl(s"http://${ldhName.toLowerCase}")
     if fields.size <= 1 then embed.setDescription("No WHOIS data found for this domain")
     else fields.foreach { case (k, v) => embed.addField(k, v, false) }
-    event.replyEmbeds(embed.build()).queue()
+    event.getHook.editOriginalEmbeds(embed.build()).queue()
 
   private def normalizeDomain(raw: String): String =
     raw

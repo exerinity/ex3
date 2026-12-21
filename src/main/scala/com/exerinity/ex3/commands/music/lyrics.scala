@@ -88,7 +88,7 @@ object LyricsCommand extends SlashCommand:
                 .build()
               event.getHook.editOriginalEmbeds(embed).queue()
         catch
-          case _: Throwable => ()
+          case _: Throwable => event.getHook.editOriginalEmbeds(red("Failed to get lyrics :no_entry:")).queue()
       ,
       _.printStackTrace()
     )
