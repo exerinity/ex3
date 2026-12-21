@@ -5,12 +5,14 @@ import com.exerinity.ex3.corpus.Corpus
 import com.exerinity.ex3.corpus.ExerinityCorpus
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.Permission
-import net.dv8tion.jda.api.entities.channel.concrete.TextChannel
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
 import net.dv8tion.jda.api.interactions.commands.OptionType
 import net.dv8tion.jda.api.interactions.commands.build.{Commands, OptionData}
 
 import java.awt.Color
+import java.util.concurrent.CompletableFuture
+import scala.jdk.CollectionConverters.*
+
 object PurgeCommand extends SlashCommand:
 
   def name: String = "purge"
@@ -44,59 +46,48 @@ object PurgeCommand extends SlashCommand:
             .queue()
         else
           val amount = event.getOption("amount").getAsInt
-          val channel = event.getChannel.asInstanceOf[TextChannel]
+          val channel = event.getChannel
           val start = System.currentTimeMillis()
-          channel
-            .getHistory
-            .retrievePast(amount + 1)
-            .queue(
-              messages =>
-                import scala.jdk.CollectionConverters._
-                val list = messages.asScala.toSeq
-                if list.size <= 1 then
-                  event.getHook.editOriginalEmbeds(red("No messages found to delete")).queue()
-                else
-                  val found =
-                    EmbedBuilder()
-                      .setColor(Color.WHITE)
-                      .setDescription(s"Found ${list.size - 1} messages out of $amount... preparing to purge...")
-                      .build()
-                  event.getHook.editOriginalEmbeds(found).queue { _ =>
-                    val delayMs = 1400L
-                    val purgeTask = new Runnable:
-                      def run(): Unit =
-                        channel.deleteMessages(list.asJava).queue(
-                          _ =>
-                            val end = System.currentTimeMillis()
-                            val done = EmbedBuilder()
-                              .setColor(ExerinityCorpus.Accent)
-                              .setDescription(s"Deleted ${list.size - 1} messages successfully")
-                              .setAuthor(s"@${event.getUser.getName}", null, event.getUser.getEffectiveAvatarUrl)
-                              .setFooter(s"took ${end - start} ms")
-                              .build()
-                            channel.sendMessageEmbeds(done).queue()
-                          ,
-                          err =>
-                            val failed = EmbedBuilder()
-                              .setColor(Color.RED)
-                              .setDescription("Failed to delete messages")
-                              .addField("Error", Option(err.getMessage).getOrElse("unknown"), false)
-                              .build()
-                            event.getHook.editOriginalEmbeds(failed).queue()
-                        )
-                    java.util.concurrent.Executors
-                      .newSingleThreadScheduledExecutor()
-                      .schedule(purgeTask, delayMs, java.util.concurrent.TimeUnit.MILLISECONDS)
-                  }
-              ,
-              err =>
-                val failed = EmbedBuilder()
-                  .setColor(Color.RED)
-                  .setDescription("Failed to delete messages")
-                  .addField("Error", Option(err.getMessage).getOrElse("unknown"), false)
-                  .build()
-                event.getHook.editOriginalEmbeds(failed).queue()
-            )
+          def failed(err: Throwable): Unit =
+            val embed = EmbedBuilder()
+              .setColor(Color.RED)
+              .setDescription("Failed to delete messages")
+              .addField("Error", Option(err.getMessage).getOrElse("unknown"), false)
+              .build()
+            event.getHook.editOriginalEmbeds(embed).queue()
+          event.getHook.retrieveOriginal().queue(
+            original =>
+              channel.getHistoryBefore(original, amount).queue(
+                history =>
+                  val list = history.getRetrievedHistory.asScala.toSeq
+                  if list.isEmpty then
+                    event.getHook.editOriginalEmbeds(red("No messages found to delete")).queue()
+                  else
+                    val found =
+                      EmbedBuilder()
+                        .setColor(Color.WHITE)
+                        .setDescription(s"Found ${list.size} messages out of $amount... purging...")
+                        .build()
+                    event.getHook.editOriginalEmbeds(found).queue { _ =>
+                      val futures = channel.purgeMessages(list.asJava).asScala.toSeq
+                      CompletableFuture.allOf(futures*).whenComplete { (_, err) =>
+                        if err != null then failed(err)
+                        else
+                          val end = System.currentTimeMillis()
+                          val done = EmbedBuilder()
+                            .setColor(ExerinityCorpus.Accent)
+                            .setDescription(s"Deleted ${list.size} messages successfully")
+                            .setAuthor(s"@${event.getUser.getName}", null, event.getUser.getEffectiveAvatarUrl)
+                            .setFooter(s"took ${end - start} ms")
+                            .build()
+                          event.getHook.editOriginalEmbeds(done).queue()
+                      }
+                    }
+                ,
+                failed
+              ),
+            failed
+          )
       ,
       _.printStackTrace()
     )
