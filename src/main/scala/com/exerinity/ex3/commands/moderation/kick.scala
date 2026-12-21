@@ -21,7 +21,7 @@ object KickCommand extends SlashCommand:
       .addOptions(
         OptionData(OptionType.USER, "user", "who?", true),
         OptionData(OptionType.STRING, "reason", "why?"),
-        OptionData(OptionType.BOOLEAN, "silent", "DM the user?")
+        OptionData(OptionType.BOOLEAN, "silent", "don't DM the user about it (default: false)")
       )
 
   def execute(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
@@ -78,8 +78,21 @@ object KickCommand extends SlashCommand:
     else
       val reason = Option(event.getOption("reason")).map(_.getAsString).filter(_.nonEmpty)
       val kickReason = s"mod: ${event.getUser.getAsTag} | reason: ${reason.getOrElse("none given by mod")}"
-      Thread.sleep(1200)
-      if !silent then
+      def kick(): Unit =
+        target.kick().reason(kickReason).queue(
+          _ =>
+            val embed = EmbedBuilder()
+              .setAuthor(event.getUser.getName, null, event.getUser.getEffectiveAvatarUrl)
+              .setDescription(s"Kicked ${user.getAsMention} (${user.getAsTag} | ${user.getId})")
+              .setColor(ExerinityCorpus.Accent)
+            reason.foreach(r => embed.addField("Reason", r, false))
+            if silent then embed.setFooter("The user was not notified, as per your request")
+            event.getHook.editOriginalEmbeds(embed.build()).queue()
+          ,
+          _ => event.getHook.editOriginalEmbeds(red("I cannot kick that user :no_entry:")).queue()
+        )
+      if silent then kick()
+      else
         val dm = EmbedBuilder()
           .setDescription(s"You've been kicked from **${guild.getName}** (${guild.getId})")
           .setColor(Color.RED)
@@ -90,18 +103,6 @@ object KickCommand extends SlashCommand:
           )
           .setFooter("This bot does not handle appeals or communication with server staff")
         reason.foreach(r => dm.addField("Reason", r, false))
-        user.openPrivateChannel().queue(ch => ch.sendMessageEmbeds(dm.build()).queue(), _ => ())
-      target.kick().reason(kickReason).queue(
-        _ =>
-          val embed = EmbedBuilder()
-            .setAuthor(event.getUser.getName, null, event.getUser.getEffectiveAvatarUrl)
-            .setDescription(s"Kicked ${user.getAsMention} (${user.getAsTag} | ${user.getId})")
-            .setColor(ExerinityCorpus.Accent)
-          reason.foreach(r => embed.addField("Reason", r, false))
-          if silent then embed.setFooter("The user was not notified, as per your request")
-          event.getHook.editOriginalEmbeds(embed.build()).queue()
-        ,
-        _ => event.getHook.editOriginalEmbeds(red("I cannot kick that user :no_entry:")).queue()
-      )
+        user.openPrivateChannel().flatMap(_.sendMessageEmbeds(dm.build())).queue(_ => kick(), _ => kick())
 
   private def red(text: String) = EmbedBuilder().setColor(Color.RED).setDescription(text).build()

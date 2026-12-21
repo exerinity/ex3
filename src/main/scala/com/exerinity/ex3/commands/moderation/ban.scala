@@ -21,7 +21,7 @@ object BanCommand extends SlashCommand:
       .addOptions(
         OptionData(OptionType.USER, "user", "who?", true),
         OptionData(OptionType.STRING, "reason", "why?"),
-        OptionData(OptionType.BOOLEAN, "silent", "DM the user?")
+        OptionData(OptionType.BOOLEAN, "silent", "don't DM the user about it (default: false)")
       )
 
   def execute(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
@@ -58,11 +58,13 @@ object BanCommand extends SlashCommand:
               if botCannot || modCannot then
                 event.getHook.editOriginalEmbeds(red("I cannot ban that user :no_entry:")).queue()
               else
-                if !silent then dmUser(user, guild, event, reason)
-                gm.ban(0, java.util.concurrent.TimeUnit.SECONDS).reason(banReason).queue(
-                  _ => success(event, user, reason, silent),
-                  _ => event.getHook.editOriginalEmbeds(red("I cannot ban that user :no_entry:")).queue()
-                )
+                def ban(): Unit =
+                  gm.ban(0, java.util.concurrent.TimeUnit.SECONDS).reason(banReason).queue(
+                    _ => success(event, user, reason, silent),
+                    _ => event.getHook.editOriginalEmbeds(red("I cannot ban that user :no_entry:")).queue()
+                  )
+                if silent then ban()
+                else dmUser(user, guild, event, reason, () => ban())
 
             Option(event.getOption("user").getAsMember)
               .orElse(Option(guild.getMember(user))) match
@@ -84,7 +86,8 @@ object BanCommand extends SlashCommand:
       user: net.dv8tion.jda.api.entities.User,
       guild: net.dv8tion.jda.api.entities.Guild,
       event: SlashCommandInteractionEvent,
-      reason: Option[String]
+      reason: Option[String],
+      next: () => Unit
   ): Unit =
     val emb = EmbedBuilder()
       .setDescription(s"You've been banned from **${guild.getName}** (${guild.getId})")
@@ -96,7 +99,7 @@ object BanCommand extends SlashCommand:
       )
       .setFooter("This bot does not handle appeals or communication with server staff")
     reason.foreach(r => emb.addField("Reason", r, false))
-    user.openPrivateChannel().queue(ch => ch.sendMessageEmbeds(emb.build()).queue(), _ => ())
+    user.openPrivateChannel().flatMap(_.sendMessageEmbeds(emb.build())).queue(_ => next(), _ => next())
 
   private def success(
       event: SlashCommandInteractionEvent,

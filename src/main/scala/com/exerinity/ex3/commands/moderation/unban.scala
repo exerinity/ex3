@@ -24,7 +24,7 @@ object UnbanCommand extends SlashCommand:
       .addOptions(
         OptionData(OptionType.STRING, "userid", "user ID of the banned person", true),
         OptionData(OptionType.STRING, "reason", "why?"),
-        OptionData(OptionType.BOOLEAN, "silent", "DM the user?")
+        OptionData(OptionType.BOOLEAN, "silent", "don't DM the user about it (default: false)")
       )
 
   def execute(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
