@@ -50,7 +50,7 @@ object TranslateToEnglishContextCommand extends ContextMenuCommand:
         case (Some(apiKey), Some(accountId)) =>
           event.deferReply().queue(
             _ =>
-              TranslateLogic.translate(apiKey, accountId, text, "en", contextMenu = true) match
+              TranslateLogic.translate(apiKey, accountId, text, "auto", "en", contextMenu = true) match
                 case TranslateLogic.TranslateOutcome.Ok(r) =>
                   event.getHook.editOriginal(r.translation).queue()
                 case TranslateLogic.TranslateOutcome.ShowRaw(raw) =>

@@ -69,7 +69,7 @@ object TranslateCommand extends SlashCommand:
         case (Some(apiKey), Some(accountId)) =>
           event.deferReply(ephemeral).queue(
             _ =>
-              TranslateLogic.translate(apiKey, accountId, text, lang2, contextMenu = false) match
+              TranslateLogic.translate(apiKey, accountId, text, lang1, lang2, contextMenu = false) match
                 case TranslateLogic.TranslateOutcome.Ok(r) =>
                   if onlyResult then event.getHook.editOriginal(r.translation).queue()
                   else
