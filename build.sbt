@@ -2,7 +2,7 @@ import sbtassembly.AssemblyPlugin.autoImport.*
 import sbtassembly.MergeStrategy
 
 ThisBuild / scalaVersion := "3.3.6"
-ThisBuild / version := "2.0.0-SNAPSHOT"
+ThisBuild / version := "4.5.0"
 ThisBuild / organization := "com.exerinity"
 
 lazy val root = (project in file("."))
