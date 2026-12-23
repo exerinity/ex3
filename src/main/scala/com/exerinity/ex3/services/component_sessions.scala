@@ -86,20 +86,19 @@ object ComponentSessions:
   private val robloxGame = new ConcurrentHashMap[Long, RobloxGameSession]()
 
   def claim[S >: Null <: Session](event: GenericComponentInteractionCreateEvent, session: S): S =
-    if session == null then
-      reject(event, ExpiredText)
-      null
-    else if event.getUser.getIdLong != session.userId then
-      reject(event, "This is not for you")
+    if session == null || event.getUser.getIdLong != session.userId then
+      event
+        .replyEmbeds(
+          EmbedBuilder().setColor(Color.RED).setDescription("This interaction either has expired or is not yours").build()
+        )
+        .setEphemeral(true)
+        .queue()
       null
     else
       Option(timeouts.get(event.getMessageIdLong)).foreach { (_, action) =>
         scheduleTimeout(event.getMessageIdLong)(action())
       }
       session
-
-  private def reject(event: GenericComponentInteractionCreateEvent, text: String): Unit =
-    event.replyEmbeds(EmbedBuilder().setColor(Color.RED).setDescription(text).build()).setEphemeral(true).queue()
 
   def putCommands(messageId: Long, session: CommandsSession): Unit =
     commands.put(messageId, session)
