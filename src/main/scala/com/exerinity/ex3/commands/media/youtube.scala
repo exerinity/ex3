@@ -76,8 +76,7 @@ object YoutubeCommand extends SlashCommand:
                   .queue { msg =>
                     ComponentSessions.putYoutube(
                       msg.getIdLong,
-                      ComponentSessions.YoutubeSession(event.getUser.getIdLong, apiKey, ids.toSeq),
-                      60000L
+                      ComponentSessions.YoutubeSession(event.getUser.getIdLong, apiKey, ids.toSeq)
                     )
                   }
             catch
@@ -92,8 +91,8 @@ object YoutubeCommand extends SlashCommand:
         )
 
   def onVideoSelect(event: StringSelectInteractionEvent, ctx: Corpus): Unit =
-    val session = ComponentSessions.getYoutube(event.getMessageIdLong)
-    if session == null || event.getUser.getIdLong != session.userId then return
+    val session = ComponentSessions.claim(event, ComponentSessions.getYoutube(event.getMessageIdLong))
+    if session == null then return
     val videoId = event.getValues.get(0)
     val apiKey = session.apiKey
     event.deferEdit().queue(

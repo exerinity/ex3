@@ -72,17 +72,13 @@ object NewsCommand extends SlashCommand:
       event.getHook.editOriginalEmbeds(embed).setComponents(row).queue { message =>
         ComponentSessions.putNews(
           message.getIdLong,
-          ComponentSessions.NewsSession(event.getUser.getIdLong, articles, 0),
-          60000L
+          ComponentSessions.NewsSession(event.getUser.getIdLong, articles, 0)
         )
       }
 
   def onPageButton(event: ButtonInteractionEvent): Unit =
-    val session = ComponentSessions.getNews(event.getMessageIdLong)
+    val session = ComponentSessions.claim(event, ComponentSessions.getNews(event.getMessageIdLong))
     if session == null then return
-    if event.getUser.getIdLong != session.userId then
-      event.replyEmbeds(red("This is not for you")).setEphemeral(true).queue()
-      return
     if event.getComponentId == "previous" then
       session.current -= 1
       if session.current < 0 then session.current = session.articles.length - 1

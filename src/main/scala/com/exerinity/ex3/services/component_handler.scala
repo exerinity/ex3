@@ -22,7 +22,7 @@ object ComponentHandler:
       case "remind_dm" | "remind_here" =>
         RemindCommand.onButton(event, ctx)
       case "previous" | "next" =>
-        if ComponentSessions.getNews(event.getMessageIdLong) != null then NewsCommand.onPageButton(event)
+        NewsCommand.onPageButton(event)
       case "unsplash_previous" | "unsplash_next" =>
         UnsplashCommand.onPageButton(event)
       case id if id.startsWith("commands_") =>

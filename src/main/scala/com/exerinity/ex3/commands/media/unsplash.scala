@@ -84,17 +84,13 @@ object UnsplashCommand extends SlashCommand:
       event.getHook.editOriginalEmbeds(buildEmbed(images, 0)).setComponents(row).queue { message =>
         ComponentSessions.putUnsplash(
           message.getIdLong,
-          ComponentSessions.UnsplashSession(event.getUser.getIdLong, images, 0),
-          60000L
+          ComponentSessions.UnsplashSession(event.getUser.getIdLong, images, 0)
         )
       }
 
   def onPageButton(event: ButtonInteractionEvent): Unit =
-    val session = ComponentSessions.getUnsplash(event.getMessageIdLong)
+    val session = ComponentSessions.claim(event, ComponentSessions.getUnsplash(event.getMessageIdLong))
     if session == null then return
-    if event.getUser.getIdLong != session.userId then
-      event.reply("This is not for you").setEphemeral(true).queue()
-      return
     if event.getComponentId == "unsplash_previous" then
       session.current -= 1
       if session.current < 0 then session.current = session.images.length - 1

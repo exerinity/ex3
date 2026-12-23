@@ -103,27 +103,15 @@ object RemindCommand extends SlashCommand:
                 scheduledAt.toEpochMilli,
                 hook,
                 jump
-              ),
-              120000L
+              )
             )
           }
         }
 
   def onButton(event: ButtonInteractionEvent, ctx: Corpus): Unit =
     val msgId = event.getMessageIdLong
-    val session = ComponentSessions.getRemind(msgId)
-    if session == null then
-      event
-        .replyEmbeds(EmbedBuilder().setColor(Color.RED).setDescription("Timed out :wave:").build())
-        .setEphemeral(true)
-        .queue()
-      return
-    if event.getUser.getIdLong != session.userId then
-      event
-        .replyEmbeds(EmbedBuilder().setColor(Color.RED).setDescription("This is not for you").build())
-        .setEphemeral(true)
-        .queue()
-      return
+    val session = ComponentSessions.claim(event, ComponentSessions.getRemind(msgId))
+    if session == null then return
     ComponentSessions.removeRemind(msgId)
     val here = event.getComponentId == "remind_here"
     event.deferEdit().queue(

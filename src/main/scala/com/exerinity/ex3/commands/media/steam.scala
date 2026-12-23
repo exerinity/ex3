@@ -243,20 +243,13 @@ object SteamCommand extends SlashCommand:
           event.getHook.editOriginalEmbeds(embed).setComponents(row).queue { message =>
             ComponentSessions.putSteamGame(
               message.getIdLong,
-              ComponentSessions.SteamGameSession(event.getUser.getIdLong),
-              15000L
+              ComponentSessions.SteamGameSession(event.getUser.getIdLong)
             )
           }
     catch case _: Throwable => failGame(event)
 
   def onGameSelect(event: StringSelectInteractionEvent): Unit =
-    val session = ComponentSessions.getSteamGame(event.getMessageIdLong)
-    if session == null then
-      event.replyEmbeds(red("This menu expired :no_entry:")).setEphemeral(true).queue()
-      return
-    if event.getUser.getIdLong != session.userId then
-      event.replyEmbeds(red("This is not for you")).setEphemeral(true).queue()
-      return
+    if ComponentSessions.claim(event, ComponentSessions.getSteamGame(event.getMessageIdLong)) == null then return
     val appId = event.getValues.get(0)
     ComponentSessions.removeSteamGame(event.getMessageIdLong)
     event.deferEdit().queue(

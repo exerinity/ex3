@@ -78,14 +78,13 @@ object ThumbnailCommand extends SlashCommand:
         .queue { message =>
           ComponentSessions.putThumbnail(
             message.getIdLong,
-            ComponentSessions.ThumbnailSession(event.getUser.getIdLong, entries),
-            60000L
+            ComponentSessions.ThumbnailSession(event.getUser.getIdLong, entries)
           )
         }
 
   def onVideoSelect(event: StringSelectInteractionEvent): Unit =
-    val session = ComponentSessions.getThumbnail(event.getMessageIdLong)
-    if session == null || event.getUser.getIdLong != session.userId then return
+    val session = ComponentSessions.claim(event, ComponentSessions.getThumbnail(event.getMessageIdLong))
+    if session == null then return
     val videoId = event.getValues.get(0)
     val selected = session.items.find(_.videoId == videoId).getOrElse(session.items.head)
     val footer =

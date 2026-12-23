@@ -68,20 +68,13 @@ object RobloxCommand extends SlashCommand:
             event.getHook.editOriginalEmbeds(embed).setComponents(row).queue { message =>
               ComponentSessions.putRobloxGame(
                 message.getIdLong,
-                ComponentSessions.RobloxGameSession(event.getUser.getIdLong),
-                60000L
+                ComponentSessions.RobloxGameSession(event.getUser.getIdLong)
               )
             }
       catch case _: Throwable => failSearch(event)
 
   def onGameSelect(event: StringSelectInteractionEvent): Unit =
-    val session = ComponentSessions.getRobloxGame(event.getMessageIdLong)
-    if session == null then
-      event.replyEmbeds(red("This menu expired :no_entry:")).setEphemeral(true).queue()
-      return
-    if event.getUser.getIdLong != session.userId then
-      event.replyEmbeds(red("This is not for you")).setEphemeral(true).queue()
-      return
+    if ComponentSessions.claim(event, ComponentSessions.getRobloxGame(event.getMessageIdLong)) == null then return
     val universeId = event.getValues.get(0)
     ComponentSessions.removeRobloxGame(event.getMessageIdLong)
     event.deferEdit().queue(

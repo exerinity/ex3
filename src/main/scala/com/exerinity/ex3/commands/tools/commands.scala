@@ -4,13 +4,13 @@ import com.exerinity.ex3.commands.{CommandCategory, SlashCommand}
 import com.exerinity.ex3.corpus.Corpus
 import com.exerinity.ex3.corpus.ExerinityCorpus
 import com.exerinity.ex3.corpus.CommandCorpus
+import com.exerinity.ex3.services.ComponentSessions
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.entities.MessageEmbed
 import net.dv8tion.jda.api.entities.emoji.Emoji
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
 import net.dv8tion.jda.api.events.interaction.component.{
   ButtonInteractionEvent,
-  GenericComponentInteractionCreateEvent,
   StringSelectInteractionEvent
 }
 import net.dv8tion.jda.api.interactions.commands.build.{Commands, OptionData, SubcommandData}
@@ -49,49 +49,41 @@ object CommandsCommand extends SlashCommand:
         val file = FileUpload.fromData(bytes, "cmds.json")
         event.replyFiles(file).queue()
       case "list" =>
-        event.replyEmbeds(homeEmbed).setComponents(homeRows(event.getUser.getId)*).queue()
+        event.replyEmbeds(homeEmbed).setComponents(homeRows*).queue { hook =>
+          hook.retrieveOriginal().queue { message =>
+            ComponentSessions.putCommands(message.getIdLong, ComponentSessions.CommandsSession(event.getUser.getIdLong))
+          }
+        }
       case _ => ()
 
   def onSelect(event: StringSelectInteractionEvent): Unit =
-    val parts = event.getComponentId.split(":")
-    if parts.length < 2 || !isOwnMenu(event, parts(1)) then return
-    val userId = parts(1)
+    if ComponentSessions.claim(event, ComponentSessions.getCommands(event.getMessageIdLong)) == null then return
     val value = event.getValues.get(0)
-    parts(0) match
+    event.getComponentId match
       case "commands_category" =>
         categories.find(_.label == value) match
           case Some(category) =>
-            event.editMessageEmbeds(categoryEmbed(category)).setComponents(categoryRows(category, userId)*).queue()
-          case None => event.editMessageEmbeds(homeEmbed).setComponents(homeRows(userId)*).queue()
+            event.editMessageEmbeds(categoryEmbed(category)).setComponents(categoryRows(category)*).queue()
+          case None => event.editMessageEmbeds(homeEmbed).setComponents(homeRows*).queue()
       case "commands_command" =>
         publicCommands.find(_.name == value) match
           case Some(cmd) =>
-            event.editMessageEmbeds(commandEmbed(cmd)).setComponents(commandRows(cmd, userId)*).queue()
-          case None => event.editMessageEmbeds(homeEmbed).setComponents(homeRows(userId)*).queue()
+            event.editMessageEmbeds(commandEmbed(cmd)).setComponents(commandRows(cmd)*).queue()
+          case None => event.editMessageEmbeds(homeEmbed).setComponents(homeRows*).queue()
       case _ => ()
 
   def onButton(event: ButtonInteractionEvent): Unit =
+    if ComponentSessions.claim(event, ComponentSessions.getCommands(event.getMessageIdLong)) == null then return
     val parts = event.getComponentId.split(":")
-    if parts.length < 2 || !isOwnMenu(event, parts(1)) then return
-    val userId = parts(1)
     parts(0) match
       case "commands_back" =>
-        categories.find(_.label == parts(2)) match
+        categories.find(c => parts.lift(1).contains(c.label)) match
           case Some(category) =>
-            event.editMessageEmbeds(categoryEmbed(category)).setComponents(categoryRows(category, userId)*).queue()
-          case None => event.editMessageEmbeds(homeEmbed).setComponents(homeRows(userId)*).queue()
+            event.editMessageEmbeds(categoryEmbed(category)).setComponents(categoryRows(category)*).queue()
+          case None => event.editMessageEmbeds(homeEmbed).setComponents(homeRows*).queue()
       case "commands_home" =>
-        event.editMessageEmbeds(homeEmbed).setComponents(homeRows(userId)*).queue()
+        event.editMessageEmbeds(homeEmbed).setComponents(homeRows*).queue()
       case _ => ()
-
-  private def isOwnMenu(event: GenericComponentInteractionCreateEvent, userId: String): Boolean =
-    if event.getUser.getId == userId then true
-    else
-      event
-        .replyEmbeds(EmbedBuilder().setColor(Color.RED).setDescription("This is not for you").build())
-        .setEphemeral(true)
-        .queue()
-      false
 
   private def homeEmbed: MessageEmbed =
     val body = categories
@@ -104,9 +96,9 @@ object CommandsCommand extends SlashCommand:
       .setFooter("Total command files: " + publicCommands.size)
       .build()
 
-  private def homeRows(userId: String): Seq[ActionRow] =
+  private def homeRows: Seq[ActionRow] =
     val menu = StringSelectMenu
-      .create(s"commands_category:$userId")
+      .create("commands_category")
       .setPlaceholder("Select a category")
       .setMaxValues(1)
     categories.take(25).foreach { c =>
@@ -125,9 +117,9 @@ object CommandsCommand extends SlashCommand:
       .setFooter(s"${category.commands.size} commands")
       .build()
 
-  private def categoryRows(category: Category, userId: String): Seq[ActionRow] =
+  private def categoryRows(category: Category): Seq[ActionRow] =
     val menu = StringSelectMenu
-      .create(s"commands_command:$userId")
+      .create("commands_command")
       .setPlaceholder("Select a command")
       .setMaxValues(1)
     category.commands.take(25).foreach { cmd =>
@@ -135,7 +127,7 @@ object CommandsCommand extends SlashCommand:
     }
     Seq(
       ActionRow.of(menu.build()),
-      ActionRow.of(Button.secondary(s"commands_home:$userId", "Back"))
+      ActionRow.of(Button.secondary("commands_home", "Back"))
     )
 
   private def commandEmbed(cmd: SlashCommand): MessageEmbed =
@@ -177,9 +169,9 @@ object CommandsCommand extends SlashCommand:
     }
     (header +: lines).mkString("\n")
 
-  private def commandRows(cmd: SlashCommand, userId: String): Seq[ActionRow] =
+  private def commandRows(cmd: SlashCommand): Seq[ActionRow] =
     val label = splitDescription(cmd.data.getDescription)._1.split(" ").last
-    Seq(ActionRow.of(Button.secondary(s"commands_back:$userId:$label", "Back")))
+    Seq(ActionRow.of(Button.secondary(s"commands_back:$label", "Back")))
 
   private def publicCommands: Seq[SlashCommand] =
     CommandCorpus.slashCommands.filterNot { cmd =>
