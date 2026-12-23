@@ -44,7 +44,7 @@ object CommandsCommand extends SlashCommand:
     event.getSubcommandName match
       case "raw" =>
         val payload = DataArray.empty()
-        CommandCorpus.slashCommands.foreach(cmd => payload.add(cmd.data.toData()))
+        publicCommands.foreach(cmd => payload.add(cmd.data.toData()))
         val bytes = new String(payload.toJson, StandardCharsets.UTF_8).getBytes(StandardCharsets.UTF_8)
         val file = FileUpload.fromData(bytes, "cmds.json")
         event.replyFiles(file).queue()
@@ -64,7 +64,7 @@ object CommandsCommand extends SlashCommand:
             event.editMessageEmbeds(categoryEmbed(category)).setComponents(categoryRows(category, userId)*).queue()
           case None => event.editMessageEmbeds(homeEmbed).setComponents(homeRows(userId)*).queue()
       case "commands_command" =>
-        CommandCorpus.slashByName.get(value) match
+        publicCommands.find(_.name == value) match
           case Some(cmd) =>
             event.editMessageEmbeds(commandEmbed(cmd)).setComponents(commandRows(cmd, userId)*).queue()
           case None => event.editMessageEmbeds(homeEmbed).setComponents(homeRows(userId)*).queue()
@@ -101,7 +101,7 @@ object CommandsCommand extends SlashCommand:
       .setColor(ExerinityCorpus.Accent)
       .setTitle("Commands")
       .setDescription(s"Choose a category to see its commands\n\n$body\n\nAlternatively, you can see a more detailed list here: **$Website**")
-      .setFooter("Total command files: " + CommandCorpus.slashCommands.size)
+      .setFooter("Total command files: " + publicCommands.size)
       .build()
 
   private def homeRows(userId: String): Seq[ActionRow] =
@@ -181,8 +181,13 @@ object CommandsCommand extends SlashCommand:
     val label = splitDescription(cmd.data.getDescription)._1.split(" ").last
     Seq(ActionRow.of(Button.secondary(s"commands_back:$userId:$label", "Back")))
 
+  private def publicCommands: Seq[SlashCommand] =
+    CommandCorpus.slashCommands.filterNot { cmd =>
+      splitDescription(cmd.data.getDescription)._1.endsWith(CommandCategory.Owner.toString.toUpperCase)
+    }
+
   private def categories: Seq[Category] =
-    CommandCorpus.slashCommands
+    publicCommands
       .groupBy(cmd => splitDescription(cmd.data.getDescription)._1)
       .toSeq
       .map { case (prefix, cmds) =>
