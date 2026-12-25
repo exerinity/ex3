@@ -2,9 +2,10 @@ package com.exerinity.ex3.commands.media
 
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
-import com.exerinity.ex3.corpus.EmbedCorpus.red
 import com.exerinity.ex3.corpus.ExerinityCorpus
-import com.exerinity.ex3.services.HttpJson
+import com.exerinity.ex3.corpus.OptionCorpus.opt_text
+import com.exerinity.ex3.corpus.ReplyCorpus.{defer, fail, no_results}
+import com.exerinity.ex3.services.{HttpJson, Json, UrlCodec}
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
 import net.dv8tion.jda.api.interactions.commands.OptionType
@@ -12,8 +13,6 @@ import net.dv8tion.jda.api.interactions.commands.build.{Commands, OptionData, Su
 import net.dv8tion.jda.api.utils.data.{DataArray, DataObject}
 
 import java.awt.Color
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -49,27 +48,17 @@ object HackernewsCommand extends SlashCommand:
       )
 
   def execute(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
-    event.deferReply().queue(
-      _ =>
-        try
-          event.getSubcommandName match
-            case "news" =>
-              if !event.isFromGuild then
-                event.getHook
-                  .editOriginalEmbeds(red("This subcommand is only available in a server :no_entry:"))
-                  .queue()
-              else handleNews(event)
-            case "user"   => handleUser(event)
-            case "item"   => handleItem(event)
-            case "search" => handleSearch(event)
-            case "latest" => handleLatest(event)
-            case _        => ()
-        catch
-          case _: Throwable =>
-            event.getHook.editOriginalEmbeds(red("Failed to reach hn :no_entry:")).queue()
-      ,
-      _.printStackTrace()
-    )
+    defer(event, ctx, "Failed to reach hn :no_entry:") {
+      event.getSubcommandName match
+        case "news" =>
+          if !event.isFromGuild then fail(event, "This subcommand is only available in a server :no_entry:")
+          else handleNews(event)
+        case "user"   => handleUser(event)
+        case "item"   => handleItem(event)
+        case "search" => handleSearch(event)
+        case "latest" => handleLatest(event)
+        case _        => ()
+    }
 
   private val endpointMap = Map(
     "top" -> "topstories",
@@ -81,10 +70,10 @@ object HackernewsCommand extends SlashCommand:
   )
 
   private def handleNews(event: SlashCommandInteractionEvent): Unit =
-    val typ = Option(event.getOption("type")).map(_.getAsString).getOrElse("top")
+    val typ = opt_text(event, "type").getOrElse("top")
     val endpoint = endpointMap.getOrElse(typ, "topstories")
     val resp = HttpJson.get(s"https://hacker-news.firebaseio.com/v0/$endpoint.json")
-    if resp.statusCode() >= 300 then fail(event)
+    if resp.statusCode() >= 300 then no_results(event)
     else
       val ids = DataArray.fromJson(resp.body())
       val storyIds = (0 until math.min(5, ids.length())).map(ids.getInt(_))
@@ -103,11 +92,11 @@ object HackernewsCommand extends SlashCommand:
         Some(
           Story(
             o.getInt("id", id),
-            optStr(o, "title").getOrElse("Untitled"),
+            Json.opt_string(o, "title").getOrElse("Untitled"),
             o.getInt("score", 0),
             o.getInt("descendants", 0),
-            optStr(o, "by").getOrElse("Unknown"),
-            optStr(o, "url")
+            Json.opt_string(o, "by").getOrElse("Unknown"),
+            Json.opt_string(o, "url")
           )
         )
     catch case _: Throwable => None
@@ -126,12 +115,12 @@ object HackernewsCommand extends SlashCommand:
     s"[Link](https://news.ycombinator.com/item?id=${s.id}) | Score: ${s.score} | Comments: ${s.descendants}\nBy: ${s.by}$src"
 
   private def handleUser(event: SlashCommandInteractionEvent): Unit =
-    val username = URLEncoder.encode(event.getOption("username").getAsString.trim, StandardCharsets.UTF_8)
+    val username = UrlCodec.encode(event.getOption("username").getAsString.trim)
     val resp = HttpJson.get(s"https://hacker-news.firebaseio.com/v0/user/$username.json")
-    if resp.statusCode() >= 300 then fail(event)
+    if resp.statusCode() >= 300 then no_results(event)
     else
       val user = DataObject.fromJson(resp.body())
-      if user.isNull("id") then fail(event)
+      if user.isNull("id") then no_results(event)
       else
         val created = user.getLong("created", 0L)
         val date =
@@ -140,36 +129,35 @@ object HackernewsCommand extends SlashCommand:
               Instant.ofEpochSecond(created).atZone(ZoneId.systemDefault())
             )
           else "Unknown"
-        val submitted = user.getArray("submitted")
-        val subCount = if submitted == null then 0 else submitted.length()
+        val subCount = Json.opt_array(user, "submitted").map(_.length()).getOrElse(0)
         val embed = EmbedBuilder()
           .setColor(ExerinityCorpus.Accent)
           .setTitle(user.getString("id"))
           .addField("Karma", user.getInt("karma", 0).toString, true)
           .addField("Created", date, true)
           .addField("Submissions", subCount.toString, true)
-          .addField("About", optStr(user, "about").getOrElse("No description provided"), false)
+          .addField("About", Json.opt_string(user, "about").getOrElse("No description provided"), false)
           .build()
         event.getHook.editOriginalEmbeds(embed).queue()
 
   private def handleItem(event: SlashCommandInteractionEvent): Unit =
     val id = event.getOption("id").getAsInt
     val resp = HttpJson.get(s"https://hacker-news.firebaseio.com/v0/item/$id.json")
-    if resp.statusCode() >= 300 then fail(event)
+    if resp.statusCode() >= 300 then no_results(event)
     else
       val item = DataObject.fromJson(resp.body())
-      if item.isNull("id") then fail(event)
+      if item.isNull("id") then no_results(event)
       else
         val title =
-          optStr(item, "title")
-            .orElse(optStr(item, "text").map(_.take(50)))
+          Json.opt_string(item, "title")
+            .orElse(Json.opt_string(item, "text").map(_.take(50)))
             .getOrElse("Item")
         val embed = EmbedBuilder()
           .setColor(ExerinityCorpus.Accent)
           .setTitle(title)
           .setDescription(s"[Link](https://news.ycombinator.com/item?id=$id)")
-          .addField("Type", optStr(item, "type").getOrElse("Unknown"), true)
-          .addField("By", optStr(item, "by").getOrElse("Unknown"), true)
+          .addField("Type", Json.opt_string(item, "type").getOrElse("Unknown"), true)
+          .addField("By", Json.opt_string(item, "by").getOrElse("Unknown"), true)
           .addField(
             "Time",
             formatEpoch(item.getLong("time", 0L)),
@@ -178,28 +166,28 @@ object HackernewsCommand extends SlashCommand:
           .addField("Score", item.getInt("score", -1).toString, true)
           .addField("Comments", item.getInt("descendants", 0).toString, true)
           .setFooter("Hacker News - news.ycombinator.com")
-        optStr(item, "url").foreach(u => embed.addField("URL", u, false))
-        optStr(item, "text").foreach(t => embed.addField("Content", t.take(500), false))
+        Json.opt_string(item, "url").foreach(u => embed.addField("URL", u, false))
+        Json.opt_string(item, "text").foreach(t => embed.addField("Content", t.take(500), false))
         event.getHook.editOriginalEmbeds(embed.build()).queue()
 
   private def handleSearch(event: SlashCommandInteractionEvent): Unit =
     val query = event.getOption("query").getAsString
-    val enc = URLEncoder.encode(query, StandardCharsets.UTF_8)
+    val enc = UrlCodec.encode(query)
     val resp = HttpJson.get(s"http://hn.algolia.com/api/v1/search?query=$enc&tags=story")
-    if resp.statusCode() >= 300 then fail(event)
+    if resp.statusCode() >= 300 then no_results(event)
     else
       val data = DataObject.fromJson(resp.body())
       val hits = data.getArray("hits")
-      if hits == null || hits.isEmpty then fail(event)
+      if hits == null || hits.isEmpty then no_results(event)
       else
         val embed = EmbedBuilder().setColor(Color(0xFF, 0x66, 0x00)).setTitle(query)
         (0 until math.min(5, hits.length())).foreach { i =>
           val hit = hits.getObject(i)
           val oid = hit.getString("objectID", "?")
-          val title = optStr(hit, "title").getOrElse("Untitled")
+          val title = Json.opt_string(hit, "title").getOrElse("Untitled")
           val pts = hit.getInt("points", 0)
           val comments = hit.getInt("num_comments", 0)
-          val author = optStr(hit, "author").getOrElse("Unknown")
+          val author = Json.opt_string(hit, "author").getOrElse("Unknown")
           embed.addField(
             title,
             s"[Link](https://news.ycombinator.com/item?id=$oid) | Points: $pts | Comments: $comments\nBy: $author",
@@ -210,24 +198,24 @@ object HackernewsCommand extends SlashCommand:
 
   private def handleLatest(event: SlashCommandInteractionEvent): Unit =
     val maxResp = HttpJson.get("https://hacker-news.firebaseio.com/v0/maxitem.json")
-    if maxResp.statusCode() >= 300 then fail(event)
+    if maxResp.statusCode() >= 300 then no_results(event)
     else
       val maxId = maxResp.body().trim.toIntOption.getOrElse(0)
       val itemResp = HttpJson.get(s"https://hacker-news.firebaseio.com/v0/item/$maxId.json")
-      if itemResp.statusCode() >= 300 then fail(event)
+      if itemResp.statusCode() >= 300 then no_results(event)
       else
         val item = DataObject.fromJson(itemResp.body())
         val embed = EmbedBuilder()
           .setColor(Color(0xFF, 0x66, 0x00))
           .setDescription(s"[Link](https://news.ycombinator.com/item?id=$maxId)")
           .addField("ID", maxId.toString, true)
-          .addField("Type", optStr(item, "type").getOrElse("Unknown"), true)
-          .addField("By", optStr(item, "by").getOrElse("Unknown"), true)
+          .addField("Type", Json.opt_string(item, "type").getOrElse("Unknown"), true)
+          .addField("By", Json.opt_string(item, "by").getOrElse("Unknown"), true)
           .addField("Time", formatEpoch(item.getLong("time", 0L)), true)
           .setFooter("Hacker News - news.ycombinator.com")
-        optStr(item, "title").foreach(embed.setTitle(_))
-        optStr(item, "text").foreach(t => embed.addField("Content", t.take(500), false))
-        optStr(item, "url").foreach(u => embed.addField("URL", u, false))
+        Json.opt_string(item, "title").foreach(embed.setTitle(_))
+        Json.opt_string(item, "text").foreach(t => embed.addField("Content", t.take(500), false))
+        Json.opt_string(item, "url").foreach(u => embed.addField("URL", u, false))
         event.getHook.editOriginalEmbeds(embed.build()).queue()
 
   private def formatEpoch(sec: Long): String =
@@ -236,10 +224,3 @@ object HackernewsCommand extends SlashCommand:
       DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").format(
         Instant.ofEpochSecond(sec).atZone(ZoneId.systemDefault())
       )
-
-  private def optStr(o: DataObject, key: String): Option[String] =
-    if o.isNull(key) then None
-    else Option(o.getString(key, null)).filter(_.nonEmpty)
-
-  private def fail(event: SlashCommandInteractionEvent): Unit =
-    event.getHook.editOriginalEmbeds(red("No results :no_entry:")).queue()
