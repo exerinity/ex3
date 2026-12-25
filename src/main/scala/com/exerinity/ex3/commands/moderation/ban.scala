@@ -2,6 +2,7 @@ package com.exerinity.ex3.commands.moderation
 
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
+import com.exerinity.ex3.corpus.EmbedCorpus.red
 import com.exerinity.ex3.corpus.ExerinityCorpus
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.Permission
@@ -115,5 +116,3 @@ object BanCommand extends SlashCommand:
     reason.foreach(r => embed.addField("Reason", r, false))
     if silent then embed.setFooter("The user was not notified, as per your request")
     event.getHook.editOriginalEmbeds(embed.build()).queue()
-
-  private def red(text: String) = EmbedBuilder().setColor(Color.RED).setDescription(text).build()
