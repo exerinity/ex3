@@ -2,6 +2,7 @@ package com.exerinity.ex3.commands.`fun`
 
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
+import com.exerinity.ex3.corpus.EmbedCorpus.red
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
 import net.dv8tion.jda.api.interactions.commands.OptionType
@@ -45,5 +46,3 @@ object RandomMemberCommand extends SlashCommand:
           .setAllowedMentions(EnumSet.of(Message.MentionType.USER))
           .queue()
     }.onError(_ => event.replyEmbeds(red("No members found :no_entry:")).queue())
-
-  private def red(text: String) = EmbedBuilder().setColor(Color.RED).setDescription(text).build()
