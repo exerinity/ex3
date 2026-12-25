@@ -42,7 +42,6 @@ import com.exerinity.ex3.commands.tools.{
   WhoisCommand
 }
 import com.exerinity.ex3.commands.`fun`.{
-  AiGenCommand,
   BeamngCommand,
   DadjokeCommand,
   RoastMusicTasteCommand,
@@ -88,7 +87,6 @@ object CommandCorpus:
 
   def slashCommands: Seq[SlashCommand] = Seq(
     ActivityCommand,
-    AiGenCommand,
     AboutCommand,
     AnimalCommand,
     BanCommand,
