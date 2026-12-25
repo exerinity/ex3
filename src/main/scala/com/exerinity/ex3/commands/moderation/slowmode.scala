@@ -2,14 +2,13 @@ package com.exerinity.ex3.commands.moderation
 
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
+import com.exerinity.ex3.corpus.EmbedCorpus.red
 import com.exerinity.ex3.corpus.ExerinityCorpus
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.Permission
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
 import net.dv8tion.jda.api.interactions.commands.OptionType
 import net.dv8tion.jda.api.interactions.commands.build.{Commands, OptionData}
-
-import java.awt.Color
 
 object SlowmodeCommand extends SlashCommand:
 
@@ -90,5 +89,3 @@ object SlowmodeCommand extends SlashCommand:
       val hours = seconds / 3600.0
       val hres = f"$hours%.2f"
       s"$hres hour${if hres == "1.00" then "" else "s"}"
-
-  private def red(text: String) = EmbedBuilder().setColor(Color.RED).setDescription(text).build()
