@@ -30,12 +30,13 @@ object AboutCommand extends SlashCommand:
 
     val jdaVer = net.dv8tion.jda.api.JDAInfo.VERSION
     val jvmVer = sys.props.getOrElse("java.version", "?")
+    val javaVer = Runtime.version.feature
     val scalaVer = BotStats.scalaVersion
     val commandCount = CommandCorpus.totalRegistered
 
     val description =
       s"[**ex3**](${LinkCorpus.Website}) is a multi-functional bot created by [**exerinity**](https://exerinity.com), " +
-        s"and running on **JDA** v$jdaVer, **JVM** v$jvmVer and **Scala** v$scalaVer, " +
+        s"and running on **JDA** v$jdaVer, **JVM** v$jvmVer, **Java** v$javaVer and **Scala** v$scalaVer, " +
         s"and has no focus on a category of functionality; and instead has $commandCount varied commands!\n\n" +
         s"ex3 was created **mid-2021** and has been online for $up.\n\n" +
         s"→ $totalExec commands have been executed since tracking began\n" +
