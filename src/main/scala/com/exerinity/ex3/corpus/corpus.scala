@@ -4,13 +4,15 @@ import com.exerinity.ex3.config.BotConfig
 import com.exerinity.ex3.services.ExecCounter
 import net.dv8tion.jda.api.JDA
 
+import java.util.concurrent.atomic.AtomicLong
+
 final class Corpus(
     val jda: JDA,
     val config: BotConfig,
     val execCounter: ExecCounter,
     val processStartedAtMs: Long
 ):
-  @volatile var sessionExecs: Long = 0L
+  val sessionExecs = AtomicLong()
   @volatile var readyAtMs: Option[Long] = None
 
   def botUptimeMs: Long =
