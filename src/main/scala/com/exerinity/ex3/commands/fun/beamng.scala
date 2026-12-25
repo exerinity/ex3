@@ -2,6 +2,7 @@ package com.exerinity.ex3.commands.`fun`
 
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
+import com.exerinity.ex3.corpus.EmbedCorpus.red
 import com.exerinity.ex3.corpus.ExerinityCorpus
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.events.interaction.command.{
@@ -13,7 +14,6 @@ import net.dv8tion.jda.api.interactions.commands.build.{Commands, OptionData}
 import net.dv8tion.jda.api.interactions.commands.Command
 import net.dv8tion.jda.api.utils.data.DataObject
 
-import java.awt.Color
 import scala.io.Source
 import scala.util.Using
 
@@ -136,5 +136,3 @@ object BeamngCommand extends SlashCommand:
       if arr != null then (0 until arr.length()).map(arr.getString).mkString(", ")
       else vehicle.getString(key, "")
     else ""
-
-  private def red(text: String) = EmbedBuilder().setColor(Color.RED).setDescription(text).build()
