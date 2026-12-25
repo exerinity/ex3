@@ -2,17 +2,16 @@ package com.exerinity.ex3.commands.tools
 
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
-import com.exerinity.ex3.corpus.EmbedCorpus.red
 import com.exerinity.ex3.corpus.ExerinityCorpus
-import com.exerinity.ex3.services.HttpJson
+import com.exerinity.ex3.corpus.GuardCorpus.with_key
+import com.exerinity.ex3.corpus.OptionCorpus.flag
+import com.exerinity.ex3.corpus.ReplyCorpus.{NoResults, defer, no_results}
+import com.exerinity.ex3.services.{HttpJson, UrlCodec}
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
 import net.dv8tion.jda.api.interactions.commands.OptionType
 import net.dv8tion.jda.api.interactions.commands.build.{Commands, OptionData}
 import net.dv8tion.jda.api.utils.data.DataObject
-
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
 
 object WeatherCommand extends SlashCommand:
 
@@ -27,20 +26,10 @@ object WeatherCommand extends SlashCommand:
       )
 
   def execute(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
-    ctx.config.weatherApiKey match
-      case None =>
-        event.replyEmbeds(red("Weather API key is not configured :x:")).queue()
-      case Some(apiKey) =>
-        val query = event.getOption("location").getAsString
-        val eph = Option(event.getOption("ephemeral")).exists(_.getAsBoolean)
-        val enc = URLEncoder.encode(query, StandardCharsets.UTF_8)
-        event.deferReply(eph).queue(
-          _ =>
-            try lookup(event, query, enc, apiKey)
-            catch case _: Throwable => event.getHook.editOriginalEmbeds(red("No results :no_entry:")).queue()
-          ,
-          _.printStackTrace()
-        )
+    with_key(event, ctx.config.weatherApiKey, "Weather API key") { apiKey =>
+      val query = event.getOption("location").getAsString
+      defer(event, ctx, NoResults, flag(event, "ephemeral"))(lookup(event, query, UrlCodec.encode(query), apiKey))
+    }
 
   private def lookup(event: SlashCommandInteractionEvent, query: String, enc: String, apiKey: String): Unit =
     val data =
@@ -49,8 +38,7 @@ object WeatherCommand extends SlashCommand:
           .get(s"https://api.openweathermap.org/data/2.5/weather?q=$enc&appid=$apiKey&units=metric")
           .body()
       )
-    if data.getInt("cod", 200) == 404 then
-      event.getHook.editOriginalEmbeds(red("No results :no_entry:")).queue()
+    if data.getInt("cod", 200) == 404 then no_results(event)
     else
       val weather = data.getArray("weather").getObject(0)
       val main = data.getObject("main")
