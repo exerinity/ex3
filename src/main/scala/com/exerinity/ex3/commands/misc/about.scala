@@ -37,7 +37,7 @@ object AboutCommand extends SlashCommand:
       s"[**ex3**](${LinkCorpus.Website}) is a multi-functional bot created by [**exerinity**](https://exerinity.com), " +
         s"and running on **JDA** v$jdaVer, **JVM** v$jvmVer and **Scala** v$scalaVer, " +
         s"and has no focus on a category of functionality; and instead has $commandCount varied commands!\n\n" +
-        s"The bot was created **mid-2021**!\n\nThe bot has been online for $up.\n\n" +
+        s"ex3 was created **mid-2021** and has been online for $up.\n\n" +
         s"→ $totalExec commands have been executed since tracking began\n" +
         s"→ A total of $guilds servers are using the bot with $members members and $channels channels\n" +
         s"→ To get more system stats, run `/stats`!\n\n" +
@@ -59,7 +59,7 @@ object AboutCommand extends SlashCommand:
       .build()
 
     val row1 = ActionRow.of(
-      Button.link(LinkCorpus.invite(self.getId), "Add me to a server or your apps"),
+      Button.link(LinkCorpus.invite(self.getId), "Add ex3"),
       Button.link(LinkCorpus.Website, "Website"),
       Button.link(LinkCorpus.CommandsList, "Commands list")
     )
