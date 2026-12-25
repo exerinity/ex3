@@ -28,8 +28,8 @@ object RandomMemberCommand extends SlashCommand:
     if !require_guild(event) then return
     val includeBots = flag(event, "bots")
     val guild = event.getGuild
-    guild.loadMembers().onSuccess { _ =>
-      val members = guild.getMembers.asScala.toSeq
+    guild.loadMembers().onSuccess { loaded =>
+      val members = loaded.asScala.toSeq
       val humans = members.filterNot(_.getUser.isBot)
       if humans.isEmpty then deny(event, "No members found :no_entry:")
       else
