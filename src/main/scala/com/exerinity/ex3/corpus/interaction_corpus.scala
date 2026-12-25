@@ -1,10 +1,7 @@
 package com.exerinity.ex3.corpus
 
-import net.dv8tion.jda.api.EmbedBuilder
-import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
+import net.dv8tion.jda.api.interactions.Interaction
 import net.dv8tion.jda.api.interactions.callbacks.IReplyCallback
-
-import java.awt.Color
 
 object InteractionCorpus:
 
@@ -19,15 +16,9 @@ object InteractionCorpus:
       case (Some(name), Some(id)) => s"$name ($id)"
       case _                        => "DM"
 
-  def guildLabel(event: SlashCommandInteractionEvent): String =
-    if event.isFromGuild then guildLabel(Some(event.getGuild.getName), Some(event.getGuild.getId))
-    else "DM"
-
-  def guildLabel(event: net.dv8tion.jda.api.events.interaction.command.GenericContextInteractionEvent[
-        ?
-      ]): String =
-    if event.isFromGuild then guildLabel(Some(event.getGuild.getName), Some(event.getGuild.getId))
-    else "DM"
+  def guildLabel(event: Interaction): String =
+    val guild = Option(event.getGuild)
+    guildLabel(guild.map(_.getName), guild.map(_.getId))
 
   def replyEphemeral(interaction: IReplyCallback, content: String): Unit =
     if !interaction.isAcknowledged then
@@ -35,8 +26,4 @@ object InteractionCorpus:
 
   def replyErrorEmbed(interaction: IReplyCallback): Unit =
     if !interaction.isAcknowledged then
-      val embed = EmbedBuilder()
-        .setColor(Color.RED)
-        .setDescription("Something went wrong :thinking:")
-        .build()
-      interaction.replyEmbeds(embed).setEphemeral(true).queue()
+      ReplyCorpus.deny(interaction, ReplyCorpus.DefaultFailure, ephemeral = true)
