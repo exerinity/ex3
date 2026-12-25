@@ -2,9 +2,9 @@ package com.exerinity.ex3.commands.tools
 
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
-import com.exerinity.ex3.corpus.EmbedCorpus.red
 import com.exerinity.ex3.corpus.ExerinityCorpus
-import com.exerinity.ex3.services.HttpJson
+import com.exerinity.ex3.corpus.ReplyCorpus.{NoResults, defer, fail}
+import com.exerinity.ex3.services.{HttpJson, Json}
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.entities.User
 import net.dv8tion.jda.api.entities.User.UserFlag
@@ -77,32 +77,29 @@ object UserCommand extends SlashCommand:
   private def banner(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
     val resolved = targetUser(event)
     val userId = resolved.getId
-    event.deferReply().queue(
-      _ =>
-        val data = resolveApiUser(ctx.config.token, resolved)
-        bannerUrl(userId, data) match
-              case None =>
-                val msg =
-                  if userId == event.getUser.getId then "You don't have a banner"
-                  else "This user doesn't have a banner"
-                event.getHook.editOriginalEmbeds(red(s"$msg :no_entry:")).queue()
-              case Some(bannerURL) =>
-                val thumb = avatarUrl(userId, data, None, None)
-                val embed = EmbedBuilder()
-                  .setColor(accentFromUser(data).getOrElse(ExerinityCorpus.Accent))
-                  .setAuthor(displayTagFromApi(data, resolved), thumb)
-                  .setFooter("Open in browser as:")
-                  .setImage(s"$bannerURL?size=4096")
-                  .build()
-                val row = ActionRow.of(
-                  Button.link(s"$bannerURL?size=4096", "Largest size"),
-                  Button.link(s"$bannerURL?size=1024", "Medium sized"),
-                  Button.link(s"$bannerURL?size=16", "Smallest size")
-                )
-                event.getHook.editOriginalEmbeds(embed).setComponents(row).queue()
-      ,
-      _.printStackTrace()
-    )
+    defer(event, ctx) {
+      val data = resolveApiUser(ctx.config.token, resolved)
+      bannerUrl(userId, data) match
+        case None =>
+          val msg =
+            if userId == event.getUser.getId then "You don't have a banner"
+            else "This user doesn't have a banner"
+          fail(event, s"$msg :no_entry:")
+        case Some(bannerURL) =>
+          val thumb = avatarUrl(userId, data, None, None)
+          val embed = EmbedBuilder()
+            .setColor(accentFromUser(data).getOrElse(ExerinityCorpus.Accent))
+            .setAuthor(displayTagFromApi(data, resolved), thumb)
+            .setFooter("Open in browser as:")
+            .setImage(s"$bannerURL?size=4096")
+            .build()
+          val row = ActionRow.of(
+            Button.link(s"$bannerURL?size=4096", "Largest size"),
+            Button.link(s"$bannerURL?size=1024", "Medium sized"),
+            Button.link(s"$bannerURL?size=16", "Smallest size")
+          )
+          event.getHook.editOriginalEmbeds(embed).setComponents(row).queue()
+    }
 
   private def avatar(event: SlashCommandInteractionEvent): Unit =
     val user = targetUser(event)
@@ -123,22 +120,14 @@ object UserCommand extends SlashCommand:
   private def info(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
     val resolved = targetUser(event)
     val userId = resolved.getId
-    event.deferReply().queue(
-      _ =>
-        try
-          val token = ctx.config.token.trim
-          val user = resolveApiUser(token, resolved)
-          val guildId = if event.isFromGuild then Some(event.getGuild.getId) else None
-          val member = guildId.flatMap(gid => discordFetch(token, s"/guilds/$gid/members/$userId"))
-          val guild = guildId.flatMap(gid => discordFetch(token, s"/guilds/$gid"))
-          editInfoReply(event, resolved, user, member, guild, guildId)
-        catch
-          case e: Throwable =>
-            e.printStackTrace()
-            event.getHook.editOriginalEmbeds(red("No results :no_entry:")).queue()
-      ,
-      _.printStackTrace()
-    )
+    defer(event, ctx, NoResults) {
+      val token = ctx.config.token.trim
+      val user = resolveApiUser(token, resolved)
+      val guildId = if event.isFromGuild then Some(event.getGuild.getId) else None
+      val member = guildId.flatMap(gid => discordFetch(token, s"/guilds/$gid/members/$userId"))
+      val guild = guildId.flatMap(gid => discordFetch(token, s"/guilds/$gid"))
+      editInfoReply(event, resolved, user, member, guild, guildId)
+    }
 
   private def editInfoReply(
       event: SlashCommandInteractionEvent,
@@ -178,13 +167,13 @@ object UserCommand extends SlashCommand:
         true
       )
       .addField(":id: ID", userId, true)
-    optStr(user, "discriminator").filter(d => !isNewStyleUsername(d)).foreach { disc =>
+    Json.opt_string(user, "discriminator").filter(d => !isNewStyleUsername(d)).foreach { disc =>
       embed.addField(":hash: Discriminator", s"#$disc", true)
     }
     if !user.isNull("accent_color") then
       embed.addField(":art: Accent color", f"#${intField(user, "accent_color") & 0xffffff}%06X", true)
-    optObject(user, "avatar_decoration_data").foreach { deco =>
-      optStr(deco, "sku_id").foreach(sku => embed.addField(":sparkles: Decoration", sku, true))
+    Json.opt_object(user, "avatar_decoration_data").foreach { deco =>
+      Json.opt_string(deco, "sku_id").foreach(sku => embed.addField(":sparkles: Decoration", sku, true))
     }
     banner.foreach(u => embed.setImage(s"$u?size=4096"))
     embed.setThumbnail(resolved.getEffectiveAvatarUrl + "?size=4096")
@@ -243,17 +232,17 @@ object UserCommand extends SlashCommand:
       user: DataObject
   ): Unit =
     val lines = scala.collection.mutable.ArrayBuffer[String]()
-    optStr(member, "nick").foreach(n => lines += s"**Nickname:** $n")
+    Json.opt_string(member, "nick").foreach(n => lines += s"**Nickname:** $n")
     if isOwner then lines += "**Guild role:** Owner"
-    optStr(member, "joined_at").flatMap(parseApiInstant).foreach { joined =>
+    Json.opt_string(member, "joined_at").flatMap(parseApiInstant).foreach { joined =>
       val sec = joined.getEpochSecond
       val days = ChronoUnit.DAYS.between(joined, Instant.now())
       lines += s"**Joined:** <t:$sec:R> (${days}d ago)"
     }
-    optStr(member, "premium_since").flatMap(parseApiInstant).foreach { boost =>
+    Json.opt_string(member, "premium_since").flatMap(parseApiInstant).foreach { boost =>
       lines += s"**Boosting since:** <t:${boost.getEpochSecond}:R>"
     }
-    optStr(member, "communication_disabled_until").flatMap(parseApiInstant).foreach { until =>
+    Json.opt_string(member, "communication_disabled_until").flatMap(parseApiInstant).foreach { until =>
       if until.isAfter(Instant.now()) then lines += s"**Timed out until:** <t:${until.getEpochSecond}:R>"
     }
     val voice = Seq(
@@ -264,8 +253,8 @@ object UserCommand extends SlashCommand:
     val mFlagsRaw = intField(member, "flags")
     val mFlags = decodeMemberFlags(mFlagsRaw)
     if mFlags.nonEmpty then lines += s"**Member flags:** $mFlags"
-    val roles = member.getArray("roles")
-    if roles != null && !roles.isEmpty then lines += s"**Roles:** ${roles.length()} roles"
+    val roles = Json.strings(member, "roles")
+    if roles.nonEmpty then lines += s"**Roles:** ${roles.length} roles"
     if lines.nonEmpty then embed.addField(":office: Server", lines.mkString("\n"), false)
     guildId.foreach { gid =>
       val serverAv = avatarUrl(userId, user, Some(gid), Some(member))
@@ -288,7 +277,7 @@ object UserCommand extends SlashCommand:
 
   private def fetchApiUser(token: String, userId: String): Option[DataObject] =
     discordFetch(token, s"/users/$userId").filter { u =>
-      !u.isNull("id") && (optStr(u, "username").isDefined || u.hasKey("username"))
+      !u.isNull("id") && (Json.opt_string(u, "username").isDefined || u.hasKey("username"))
     }
 
   private def resolveApiUser(token: String, user: User): DataObject =
@@ -328,14 +317,14 @@ object UserCommand extends SlashCommand:
     Instant.ofEpochMilli(ms.toLong)
 
   private def displayTitle(user: DataObject, resolved: User): String =
-    optStr(user, "global_name")
-      .orElse(optStr(user, "username"))
+    Json.opt_string(user, "global_name")
+      .orElse(Json.opt_string(user, "username"))
       .getOrElse(Option(resolved.getGlobalName).getOrElse(resolved.getName))
 
   private def displayTagFromApi(user: DataObject, resolved: User): String =
-    optStr(user, "username") match
+    Json.opt_string(user, "username") match
       case Some(name) =>
-        val disc = optStr(user, "discriminator").getOrElse("0")
+        val disc = Json.opt_string(user, "discriminator").getOrElse("0")
         if isNewStyleUsername(disc) then s"@$name"
         else s"$name#$disc"
       case None => displayTag(resolved)
@@ -345,12 +334,6 @@ object UserCommand extends SlashCommand:
     else
       try o.getBoolean(key)
       catch case _: Throwable => default
-
-  private def optObject(o: DataObject, key: String): Option[DataObject] =
-    if o.isNull(key) then None
-    else
-      try Some(o.getObject(key))
-      catch case _: Throwable => None
 
   private def accentFromUser(user: DataObject): Option[Color] =
     if user.isNull("accent_color") then None
@@ -362,13 +345,13 @@ object UserCommand extends SlashCommand:
       guildId: Option[String],
       member: Option[DataObject]
   ): String =
-    val memberHash = member.flatMap(m => optStr(m, "avatar"))
+    val memberHash = member.flatMap(m => Json.opt_string(m, "avatar"))
     memberHash.zip(guildId) match
       case Some((hash, gid)) =>
         val ext = if hash.startsWith("a_") then "gif" else "png"
         s"https://cdn.discordapp.com/guilds/$gid/users/$userId/avatars/$hash.$ext"
       case None =>
-        optStr(user, "avatar") match
+        Json.opt_string(user, "avatar") match
           case Some(hash) =>
             val ext = if hash.startsWith("a_") then "gif" else "png"
             s"https://cdn.discordapp.com/avatars/$userId/$hash.$ext"
@@ -380,7 +363,7 @@ object UserCommand extends SlashCommand:
     s"https://cdn.discordapp.com/avatar-decoration-presets/$preset.webp?size=$size&animated=true"
 
   private def bannerUrl(userId: String, user: DataObject): Option[String] =
-    optStr(user, "banner").map { hash =>
+    Json.opt_string(user, "banner").map { hash =>
       val ext = if hash.startsWith("a_") then "gif" else "png"
       s"https://cdn.discordapp.com/banners/$userId/$hash.$ext"
     }
@@ -398,37 +381,34 @@ object UserCommand extends SlashCommand:
   private def decoration(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
     val resolved = targetUser(event)
     val userId = resolved.getId
-    event.deferReply().queue(
-      _ =>
-        val data = resolveApiUser(ctx.config.token, resolved)
-        val asset =
-          if data.isNull("avatar_decoration_data") then None
-          else optStr(data.getObject("avatar_decoration_data"), "asset")
-        asset match
-              case None =>
-                val msg =
-                  if userId == event.getUser.getId then "You don't have an avatar decoration"
-                  else "This user doesn't have an avatar decoration"
-                event.getHook.editOriginalEmbeds(red(s"$msg :no_entry:")).queue()
-              case Some(preset) =>
-                val decoRender = decorationWebpUrl(preset, 4096)
-                def decoUrl(size: Int) = decorationWebpUrl(preset, size)
-                val thumb = avatarUrl(userId, data, None, None)
-                val embed = EmbedBuilder()
-                  .setColor(accentFromUser(data).getOrElse(ExerinityCorpus.Accent))
-                  .setAuthor(displayTagFromApi(data, resolved), thumb)
-                  .setFooter("Open in browser as:")
-                  .setImage(decoRender)
-                  .build()
-                val row = ActionRow.of(
-                  Button.link(decoRender, "Open"),
-                  Button.link(decoUrl(1024), "Medium sized"),
-                  Button.link(decoUrl(16), "Smallest size")
-                )
-                event.getHook.editOriginalEmbeds(embed).setComponents(row).queue()
-      ,
-      _.printStackTrace()
-    )
+    defer(event, ctx) {
+      val data = resolveApiUser(ctx.config.token, resolved)
+      val asset =
+        if data.isNull("avatar_decoration_data") then None
+        else Json.opt_string(data.getObject("avatar_decoration_data"), "asset")
+      asset match
+        case None =>
+          val msg =
+            if userId == event.getUser.getId then "You don't have an avatar decoration"
+            else "This user doesn't have an avatar decoration"
+          fail(event, s"$msg :no_entry:")
+        case Some(preset) =>
+          val decoRender = decorationWebpUrl(preset, 4096)
+          def decoUrl(size: Int) = decorationWebpUrl(preset, size)
+          val thumb = avatarUrl(userId, data, None, None)
+          val embed = EmbedBuilder()
+            .setColor(accentFromUser(data).getOrElse(ExerinityCorpus.Accent))
+            .setAuthor(displayTagFromApi(data, resolved), thumb)
+            .setFooter("Open in browser as:")
+            .setImage(decoRender)
+            .build()
+          val row = ActionRow.of(
+            Button.link(decoRender, "Open"),
+            Button.link(decoUrl(1024), "Medium sized"),
+            Button.link(decoUrl(16), "Smallest size")
+          )
+          event.getHook.editOriginalEmbeds(embed).setComponents(row).queue()
+    }
 
   private def ageString(created: Instant): String =
     val start = created.atZone(java.time.ZoneOffset.UTC)
@@ -440,7 +420,3 @@ object UserCommand extends SlashCommand:
     val minutes = ChronoUnit.MINUTES.between(start, now) % 60
     val seconds = ChronoUnit.SECONDS.between(start, now) % 60
     s"$years years, $months months, $days days, $hours hours, $minutes minutes, $seconds seconds"
-
-  private def optStr(o: DataObject, key: String): Option[String] =
-    if o.isNull(key) then None
-    else Option(o.getString(key, null)).filter(_.nonEmpty)
