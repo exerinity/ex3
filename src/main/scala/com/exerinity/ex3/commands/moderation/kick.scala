@@ -2,6 +2,7 @@ package com.exerinity.ex3.commands.moderation
 
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
+import com.exerinity.ex3.corpus.EmbedCorpus.red
 import com.exerinity.ex3.corpus.ExerinityCorpus
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.Permission
@@ -104,5 +105,3 @@ object KickCommand extends SlashCommand:
           .setFooter("This bot does not handle appeals or communication with server staff")
         reason.foreach(r => dm.addField("Reason", r, false))
         user.openPrivateChannel().flatMap(_.sendMessageEmbeds(dm.build())).queue(_ => kick(), _ => kick())
-
-  private def red(text: String) = EmbedBuilder().setColor(Color.RED).setDescription(text).build()
