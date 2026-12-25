@@ -2,8 +2,9 @@ package com.exerinity.ex3.commands.media
 
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
-import com.exerinity.ex3.corpus.EmbedCorpus.red
 import com.exerinity.ex3.corpus.ExerinityCorpus
+import com.exerinity.ex3.corpus.GuardCorpus.with_cloudflare
+import com.exerinity.ex3.corpus.ReplyCorpus.defer
 import com.exerinity.ex3.services.HttpJson
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
@@ -27,44 +28,31 @@ object TtsCommand extends SlashCommand:
       )
 
   def execute(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
-    (ctx.config.cloudflareApiKey, ctx.config.cloudflareAccountId) match
-      case (None, _) | (_, None) =>
-        event.replyEmbeds(red("Cloudflare TTS is not configured :x:")).queue()
-      case (Some(apiKey), Some(accountId)) =>
-        event.replyEmbeds(EmbedBuilder().setColor(Color.YELLOW).setDescription("Generating...").build()).queue(
-          _ =>
-            val start = System.currentTimeMillis()
-            val text = event.getOption("text").getAsString
-            try
-              val body = s"""{"prompt":${escapeJson(text)},"lang":"en"}"""
-              val resp =
-                HttpJson.postJsonWithResponse(
-                  s"https://api.cloudflare.com/client/v4/accounts/$accountId/ai/run/@cf/myshell-ai/melotts",
-                  body,
-                  headers = Map("Authorization" -> s"Bearer $apiKey")
-                )
-              val data = DataObject.fromJson(resp.body())
-              if resp.statusCode() >= 400 || !data.getBoolean("success", false) then throw new RuntimeException("tts failed")
-              val audioBase64 = data.getObject("result").getString("audio", "")
-              if audioBase64.isEmpty then throw new RuntimeException("no audio")
-              val bytes = Base64.getDecoder.decode(audioBase64)
-              val elapsed = System.currentTimeMillis() - start
-              val embed =
-                EmbedBuilder().setColor(ExerinityCorpus.Accent).setDescription(s"took $elapsed ms").build()
-              event.getHook
-                .editOriginalEmbeds(embed)
-                .setFiles(FileUpload.fromData(bytes, "tts.mp3"))
-                .queue()
-            catch
-              case _: Throwable =>
-                event.getHook.editOriginalEmbeds(red("Generation failed :no_entry:")).queue()
-          ,
-          _.printStackTrace()
-        )
+    with_cloudflare(event, ctx) { (apiKey, accountId) =>
+      defer(event, ctx, "Generation failed :no_entry:")(generate(event, apiKey, accountId))
+    }
 
-  private def escapeJson(text: String): String =
-    "\"" + text
-      .replace("\\", "\\\\")
-      .replace("\"", "\\\"")
-      .replace("\n", "\\n")
-      .replace("\r", "\\r") + "\""
+  private def generate(event: SlashCommandInteractionEvent, apiKey: String, accountId: String): Unit =
+    val start = System.currentTimeMillis()
+    event.getHook
+      .editOriginalEmbeds(EmbedBuilder().setColor(Color.YELLOW).setDescription("Generating...").build())
+      .queue()
+    val body = DataObject.empty().put("prompt", event.getOption("text").getAsString).put("lang", "en")
+    val resp =
+      HttpJson.postJsonWithResponse(
+        s"https://api.cloudflare.com/client/v4/accounts/$accountId/ai/run/@cf/myshell-ai/melotts",
+        body.toString,
+        headers = Map("Authorization" -> s"Bearer $apiKey")
+      )
+    val data = DataObject.fromJson(resp.body())
+    if resp.statusCode() >= 400 || !data.getBoolean("success", false) then throw new RuntimeException("tts failed")
+    val audioBase64 = data.getObject("result").getString("audio", "")
+    if audioBase64.isEmpty then throw new RuntimeException("no audio")
+    val bytes = Base64.getDecoder.decode(audioBase64)
+    val elapsed = System.currentTimeMillis() - start
+    val embed =
+      EmbedBuilder().setColor(ExerinityCorpus.Accent).setDescription(s"took $elapsed ms").build()
+    event.getHook
+      .editOriginalEmbeds(embed)
+      .setFiles(FileUpload.fromData(bytes, "tts.mp3"))
+      .queue()
