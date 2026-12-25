@@ -2,6 +2,7 @@ package com.exerinity.ex3.commands.media
 
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
+import com.exerinity.ex3.corpus.EmbedCorpus.red
 import com.exerinity.ex3.corpus.ExerinityCorpus
 import com.exerinity.ex3.services.HttpJson
 import net.dv8tion.jda.api.EmbedBuilder
@@ -10,7 +11,6 @@ import net.dv8tion.jda.api.interactions.commands.OptionType
 import net.dv8tion.jda.api.interactions.commands.build.{Commands, OptionData, SubcommandData}
 import net.dv8tion.jda.api.utils.data.{DataArray, DataObject}
 
-import java.awt.Color
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import scala.util.matching.Regex
@@ -166,5 +166,3 @@ object BlueskyCommand extends SlashCommand:
   private def optStr(o: DataObject, key: String): Option[String] =
     if o.isNull(key) then None
     else Option(o.getString(key, null)).filter(_.nonEmpty)
-
-  private def red(text: String) = EmbedBuilder().setColor(Color.RED).setDescription(text).build()
