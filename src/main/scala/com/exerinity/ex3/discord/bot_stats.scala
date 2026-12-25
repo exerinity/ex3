@@ -5,6 +5,7 @@ import com.sun.management.OperatingSystemMXBean
 import java.lang.management.ManagementFactory
 import java.nio.file.{Files, Path}
 import java.text.NumberFormat
+import net.dv8tion.jda.api.JDA
 import net.dv8tion.jda.api.utils.data.DataObject
 
 import scala.jdk.CollectionConverters.*
@@ -14,6 +15,8 @@ object BotStats:
   private val nf = NumberFormat.getIntegerInstance
 
   def formatCount(n: Long): String = nf.format(n)
+
+  def member_count(jda: JDA): Long = jda.getGuilds.asScala.map(_.getMemberCount.toLong).sum
 
   def uptimeDhmr(ms: Long): (Long, Long, Long, Long) =
     val s = ms / 1000
