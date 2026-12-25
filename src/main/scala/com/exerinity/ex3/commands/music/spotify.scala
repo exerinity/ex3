@@ -2,9 +2,10 @@ package com.exerinity.ex3.commands.music
 
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
-import com.exerinity.ex3.corpus.EmbedCorpus.red
 import com.exerinity.ex3.corpus.ExerinityCorpus
-import com.exerinity.ex3.services.HttpJson
+import com.exerinity.ex3.corpus.GuardCorpus.with_credentials
+import com.exerinity.ex3.corpus.ReplyCorpus.{NoResults, defer, fail, no_results}
+import com.exerinity.ex3.services.{HttpJson, Json, TimedCache, UrlCodec}
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
 import net.dv8tion.jda.api.interactions.commands.OptionType
@@ -13,7 +14,6 @@ import net.dv8tion.jda.api.interactions.components.ActionRow
 import net.dv8tion.jda.api.interactions.components.buttons.Button
 import net.dv8tion.jda.api.utils.data.{DataArray, DataObject}
 
-import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.Base64
 
@@ -43,31 +43,25 @@ object SpotifyCommand extends SlashCommand:
       )
 
   def execute(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
-    (ctx.config.spotifyClientId, ctx.config.spotifyClientSecret) match
-      case (None, _) | (_, None) =>
-        event.replyEmbeds(red("Spotify credentials are not configured :x:")).queue()
-      case (Some(id), Some(secret)) =>
-        event.deferReply().queue(
-          _ =>
-            accessToken(id, secret) match
-              case None =>
-                event.getHook.editOriginalEmbeds(red("Spotify auth failed :x:")).queue()
-              case Some(token) =>
-                event.getSubcommandName match
-                  case "track"    => track(event, token)
-                  case "podcast"  => podcast(event, token)
-                  case "playlist" => playlist(event, token)
-                  case "artist"   => artist(event, token)
-                  case "album"    => album(event, token)
-                  case _          => ()
-          ,
-          _.printStackTrace()
-        )
+    with_credentials(event, ctx.config.spotifyClientId, ctx.config.spotifyClientSecret, "Spotify") { (id, secret) =>
+      defer(event, ctx, NoResults) {
+        accessToken(id, secret) match
+          case None => fail(event, "Spotify auth failed :x:")
+          case Some(token) =>
+            event.getSubcommandName match
+              case "track"    => track(event, token)
+              case "podcast"  => podcast(event, token)
+              case "playlist" => playlist(event, token)
+              case "artist"   => artist(event, token)
+              case "album"    => album(event, token)
+              case _          => ()
+      }
+    }
 
-  @volatile private var cachedToken: Option[(String, Long)] = None
+  private val cachedToken = TimedCache[String]()
 
   private def accessToken(id: String, secret: String): Option[String] =
-    cachedToken.filter((_, expiresAt) => System.currentTimeMillis() < expiresAt).map(_._1).orElse {
+    cachedToken.get_or_load {
       val basic = Base64.getEncoder.encodeToString(s"$id:$secret".getBytes(StandardCharsets.UTF_8))
       val resp = HttpJson.postForm(
         "https://accounts.spotify.com/api/token",
@@ -77,10 +71,7 @@ object SpotifyCommand extends SlashCommand:
       if resp.statusCode() >= 300 then None
       else
         val data = DataObject.fromJson(resp.body())
-        val token = Option(data.getString("access_token", null)).filter(_.nonEmpty)
-        val expiresAt = System.currentTimeMillis() + (data.getLong("expires_in", 3600L) - 60L) * 1000L
-        token.foreach(t => cachedToken = Some((t, expiresAt)))
-        token
+        Json.opt_string(data, "access_token").map((_, (data.getLong("expires_in", 3600L) - 60L) * 1000L))
     }
 
   private def auth(token: String): Map[String, String] = Map("Authorization" -> s"Bearer $token")
@@ -89,7 +80,7 @@ object SpotifyCommand extends SlashCommand:
     searchOne(event, token, "track", event.getOption("query").getAsString) { track =>
       val url = track.getObject("external_urls").getString("spotify")
       val album = track.getObject("album")
-      val thumb = imageUrl(album.getArray("images"))
+      val thumb = imageUrl(album)
       val artists = stringList(track.getArray("artists"), "name").mkString(", ")
       val embed = EmbedBuilder()
         .setColor(ExerinityCorpus.Accent)
@@ -108,11 +99,11 @@ object SpotifyCommand extends SlashCommand:
   private def podcast(event: SlashCommandInteractionEvent, token: String): Unit =
     searchOne(event, token, "show", event.getOption("query").getAsString) { show =>
       val url = show.getObject("external_urls").getString("spotify")
-      val desc = optStr(show, "description").map(_.take(200) + "...").getOrElse("")
+      val desc = Json.opt_string(show, "description").map(_.take(200) + "...").getOrElse("")
       val embed = EmbedBuilder()
         .setColor(ExerinityCorpus.Accent)
         .setAuthor(show.getString("name"), null, null)
-        .setThumbnail(imageUrl(show.getArray("images")).orNull)
+        .setThumbnail(imageUrl(show).orNull)
         .addField("Publisher", show.getString("publisher", "N/A"), true)
         .addField("Episodes", show.getInt("total_episodes", 0).toString, true)
         .setFooter("Open in Spotify:")
@@ -130,22 +121,17 @@ object SpotifyCommand extends SlashCommand:
       val sample =
         if tracksResp.statusCode() >= 300 then "None"
         else
-          val items = DataObject.fromJson(tracksResp.body()).getArray("items")
-          if items == null || items.isEmpty then "None"
-          else
-            (0 until items.length())
-              .map { i =>
-                val t = items.getObject(i).getObject("track")
-                if t == null || t.isNull("name") then "" else s"• ${t.getString("name")}"
-              }
-              .filter(_.nonEmpty)
-              .mkString("\n")
+          Json.objects(DataObject.fromJson(tracksResp.body()), "items")
+            .flatMap(Json.opt_object(_, "track"))
+            .flatMap(Json.opt_string(_, "name"))
+            .map(name => s"• $name")
+            .mkString("\n")
       val embed = EmbedBuilder()
         .setColor(ExerinityCorpus.Accent)
         .setAuthor(playlist.getString("name"), null, null)
-        .setThumbnail(imageUrl(playlist.getArray("images")).orNull)
-        .addField("Owner", playlist.getObject("owner").getString("display_name", "N/A"), true)
-        .addField("Tracks", playlist.getObject("tracks").getInt("total", 0).toString, true)
+        .setThumbnail(imageUrl(playlist).orNull)
+        .addField("Owner", Json.opt_object(playlist, "owner").flatMap(Json.opt_string(_, "display_name")).getOrElse("N/A"), true)
+        .addField("Tracks", total(playlist, "tracks"), true)
         .addField("Sample", if sample.isEmpty then "None" else sample, false)
         .setFooter("Open in Spotify:")
         .setDescription(s"[Listen on Spotify]($url)")
@@ -162,16 +148,16 @@ object SpotifyCommand extends SlashCommand:
       val top =
         if topResp.statusCode() >= 300 then "None"
         else
-          val tracks = DataObject.fromJson(topResp.body()).getArray("tracks")
-          if tracks == null then "None"
-          else
-            (0 until math.min(7, tracks.length())).map(i => s"• ${tracks.getObject(i).getString("name")}").mkString("\n")
+          Json.objects(DataObject.fromJson(topResp.body()), "tracks")
+            .take(7)
+            .map(t => s"• ${t.getString("name")}")
+            .mkString("\n")
       val embed = EmbedBuilder()
         .setColor(ExerinityCorpus.Accent)
         .setAuthor(artist.getString("name"), null, null)
-        .setThumbnail(imageUrl(artist.getArray("images")).orNull)
-        .addField("Genres", genreList(artist.getArray("genres")), true)
-        .addField("Followers", artist.getObject("followers").getInt("total", 0).toString, true)
+        .setThumbnail(imageUrl(artist).orNull)
+        .addField("Genres", genreList(artist), true)
+        .addField("Followers", total(artist, "followers"), true)
         .addField("Top Tracks", if top.isEmpty then "None" else top, false)
         .setFooter("Open in Spotify:")
         .setDescription(s"[Listen on Spotify]($url)")
@@ -187,13 +173,13 @@ object SpotifyCommand extends SlashCommand:
       val tracks =
         if tracksResp.statusCode() >= 300 then "None"
         else
-          val items = DataObject.fromJson(tracksResp.body()).getArray("items")
-          if items == null then "None"
-          else (0 until items.length()).map(i => s"• ${items.getObject(i).getString("name")}").mkString("\n")
+          Json.objects(DataObject.fromJson(tracksResp.body()), "items")
+            .map(t => s"• ${t.getString("name")}")
+            .mkString("\n")
       val embed = EmbedBuilder()
         .setColor(ExerinityCorpus.Accent)
         .setAuthor(album.getString("name"), null, null)
-        .setThumbnail(imageUrl(album.getArray("images")).orNull)
+        .setThumbnail(imageUrl(album).orNull)
         .addField("Artist", stringList(album.getArray("artists"), "name").mkString(", "), true)
         .addField("Release", album.getString("release_date", "N/A"), true)
         .addField("Tracks", if tracks.isEmpty then "None" else tracks, false)
@@ -209,38 +195,31 @@ object SpotifyCommand extends SlashCommand:
       typ: String,
       query: String
   )(fn: DataObject => Unit): Unit =
-    val enc = URLEncoder.encode(query, StandardCharsets.UTF_8)
+    val enc = UrlCodec.encode(query)
     val resp =
       HttpJson.get(s"https://api.spotify.com/v1/search?q=$enc&type=$typ&limit=1", headers = auth(token))
-    if resp.statusCode() >= 300 then noResults(event)
+    if resp.statusCode() >= 300 then no_results(event)
     else
       val data = DataObject.fromJson(resp.body())
-      val items = data.getObject(typ + "s").getArray("items")
-      if items == null || items.isEmpty then noResults(event)
-      else
-        try fn(items.getObject(0))
-        catch case _: Throwable => noResults(event)
+      Json.opt_object(data, typ + "s").flatMap(Json.objects(_, "items").headOption) match
+        case None       => no_results(event)
+        case Some(item) => fn(item)
 
-  private def genreList(arr: DataArray): String =
-    if arr == null || arr.isEmpty then "N/A"
-    else (0 until arr.length()).map(arr.getString(_)).mkString(", ")
+  private def total(o: DataObject, key: String): String =
+    Json.opt_object(o, key).map(_.getInt("total", 0).toString).getOrElse("N/A")
+
+  private def genreList(artist: DataObject): String =
+    val genres = Json.strings(artist, "genres")
+    if genres.isEmpty then "N/A" else genres.mkString(", ")
 
   private def stringList(arr: DataArray, field: String): Seq[String] =
     if arr == null then Seq.empty
     else if field.isEmpty then (0 until arr.length()).map(arr.getString(_))
     else (0 until arr.length()).map(i => arr.getObject(i).getString(field))
 
-  private def imageUrl(images: DataArray): Option[String] =
-    if images == null || images.isEmpty then None
-    else Some(images.getObject(0).getString("url"))
+  private def imageUrl(o: DataObject): Option[String] =
+    Json.objects(o, "images").headOption.flatMap(Json.opt_string(_, "url"))
 
   private def durate(ms: Int): String =
     val total = (ms / 1000.0).round.toInt
     f"${total / 60}:${total % 60}%02d"
-
-  private def optStr(o: DataObject, key: String): Option[String] =
-    if o.isNull(key) then None
-    else Option(o.getString(key, null)).filter(_.nonEmpty)
-
-  private def noResults(event: SlashCommandInteractionEvent): Unit =
-    event.getHook.editOriginalEmbeds(red("No results :no_entry:")).queue()
