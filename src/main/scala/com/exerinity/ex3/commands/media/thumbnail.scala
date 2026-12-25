@@ -2,6 +2,7 @@ package com.exerinity.ex3.commands.media
 
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
+import com.exerinity.ex3.corpus.EmbedCorpus.red
 import com.exerinity.ex3.corpus.ExerinityCorpus
 import com.exerinity.ex3.services.{ComponentSessions, HttpJson}
 import net.dv8tion.jda.api.EmbedBuilder
@@ -13,7 +14,6 @@ import net.dv8tion.jda.api.interactions.components.selections.StringSelectMenu
 import net.dv8tion.jda.api.interactions.components.ActionRow
 import net.dv8tion.jda.api.utils.data.DataObject
 
-import java.awt.Color
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 
@@ -102,5 +102,3 @@ object ThumbnailCommand extends SlashCommand:
       _ => event.getHook.editOriginalEmbeds(embed).setComponents().queue(),
       _.printStackTrace()
     )
-
-  private def red(text: String) = EmbedBuilder().setColor(Color.RED).setDescription(text).build()
