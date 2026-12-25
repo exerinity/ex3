@@ -92,9 +92,7 @@ object DeadMembersCommand extends SlashCommand:
         guild.getTextChannels.asScala.foreach(scanChannel)
       else scanChannel(event.getChannel)
 
-      guild.loadMembers().get()
-
-      val inactive = guild.getMembers.asScala
+      val inactive = guild.loadMembers().get().asScala
         .filterNot(_.getUser.isBot)
         .map { m =>
           val last = lastActive.getOrElse(m.getId, 0L)
