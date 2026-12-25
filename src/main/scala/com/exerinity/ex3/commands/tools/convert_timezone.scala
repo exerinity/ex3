@@ -3,12 +3,13 @@ package com.exerinity.ex3.commands.tools
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
 import com.exerinity.ex3.corpus.ExerinityCorpus
+import com.exerinity.ex3.corpus.OptionCorpus.flag
+import com.exerinity.ex3.corpus.ReplyCorpus.deny
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
 import net.dv8tion.jda.api.interactions.commands.OptionType
 import net.dv8tion.jda.api.interactions.commands.build.{Commands, OptionData}
 
-import java.awt.Color
 import java.util.Calendar
 import java.util.TimeZone
 
@@ -30,19 +31,11 @@ object ConvertTimezoneCommand extends SlashCommand:
     val time = event.getOption("time").getAsString
     val fromValue = event.getOption("from").getAsString.toUpperCase
     val toValue = event.getOption("to").getAsString.toUpperCase
-    val use24 = Option(event.getOption("24hour")).exists(_.getAsBoolean)
+    val use24 = flag(event, "24hour")
     def sanitize(tz: String) = if tz == "UTC" then "GMT+0" else tz
     val normFrom = sanitize(fromValue)
     val normTo = sanitize(toValue)
-    if normFrom == normTo then
-      event
-        .replyEmbeds(
-          EmbedBuilder()
-            .setColor(Color.RED)
-            .setDescription("The base and target timezones cannot be the same :no_entry:")
-            .build()
-        )
-        .queue()
+    if normFrom == normTo then deny(event, "The base and target timezones cannot be the same :no_entry:")
     else
       """^(\d{1,2}):(\d{2})(am|pm)$""".r.findFirstMatchIn(time) match
         case None => event.reply("Invalid format").setEphemeral(true).queue()
@@ -56,14 +49,7 @@ object ConvertTimezoneCommand extends SlashCommand:
           val toOff = """^GMT([+-]\d{1,2})$""".r.findFirstMatchIn(normTo)
           (fromOff, toOff) match
             case (None, _) | (_, None) =>
-              event
-                .replyEmbeds(
-                  EmbedBuilder()
-                    .setColor(Color.RED)
-                    .setDescription("Invalid timezone format; use GMT+/-n or UTC :no_entry:")
-                    .build()
-                )
-                .queue()
+              deny(event, "Invalid timezone format; use GMT+/-n or UTC :no_entry:")
             case (Some(fo), Some(to)) =>
               val fromOffset = fo.group(1).toInt
               val toOffset = to.group(1).toInt
