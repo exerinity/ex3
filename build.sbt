@@ -21,6 +21,7 @@ lazy val root = (project in file("."))
       "-feature",
       "-unchecked"
     ),
+    Compile / compile / javacOptions ++= Seq("--release", "21"),
     assembly / assemblyJarName := "ex3.jar",
     Compile / resourceGenerators += Def.task {
       val out = (Compile / resourceManaged).value / "ex3_scala.version"
