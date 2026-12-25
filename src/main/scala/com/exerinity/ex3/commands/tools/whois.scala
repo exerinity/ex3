@@ -2,24 +2,22 @@ package com.exerinity.ex3.commands.tools
 
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
-import com.exerinity.ex3.corpus.ExerinityCorpus
-import com.exerinity.ex3.services.HttpJson
+import com.exerinity.ex3.corpus.{ExerinityCorpus, LinkCorpus}
+import com.exerinity.ex3.corpus.ReplyCorpus.{defer, fail}
+import com.exerinity.ex3.services.{HttpJson, Json, UrlCodec}
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
 import net.dv8tion.jda.api.interactions.commands.OptionType
 import net.dv8tion.jda.api.interactions.commands.build.{Commands, OptionData}
-import net.dv8tion.jda.api.utils.data.{DataArray, DataObject}
+import net.dv8tion.jda.api.utils.data.DataObject
 
-import java.awt.Color
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 object WhoisCommand extends SlashCommand:
 
-  private val UserAgent = "ex3-by-exerinity: ex3.exerinity.com"
+  private val Failure = "RDAP request failed :x:"
 
   def name: String = "whois"
 
@@ -30,20 +28,11 @@ object WhoisCommand extends SlashCommand:
 
   def execute(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
     val domain = normalizeDomain(event.getOption("domain").getAsString)
-    val encoded = URLEncoder.encode(domain, StandardCharsets.UTF_8)
-    event.deferReply().queue(
-      _ =>
-        try lookup(event, domain, encoded)
-        catch
-          case _: Throwable =>
-            event.getHook.editOriginalEmbeds(errorEmbed("RDAP request failed :x:")).queue()
-      ,
-      _.printStackTrace()
-    )
+    defer(event, ctx, Failure)(lookup(event, domain, UrlCodec.encode(domain)))
 
   private def lookup(event: SlashCommandInteractionEvent, domain: String, encoded: String): Unit =
     val resp =
-      HttpJson.get(s"https://rdap.org/domain/$encoded", headers = Map("User-Agent" -> UserAgent))
+      HttpJson.get(s"https://rdap.org/domain/$encoded", headers = Map("User-Agent" -> LinkCorpus.UserAgent))
     resp.statusCode() match
       case 404 =>
         event.getHook
@@ -55,13 +44,10 @@ object WhoisCommand extends SlashCommand:
               .build()
           )
           .queue()
-      case code if code >= 300 =>
-        event.getHook.editOriginalEmbeds(errorEmbed("RDAP request failed :x:")).queue()
       case 200 =>
         val data = DataObject.fromJson(resp.body())
         replyFromRdap(event, domain, data)
-      case _ =>
-        event.getHook.editOriginalEmbeds(errorEmbed("RDAP request failed :x:")).queue()
+      case _ => fail(event, Failure)
 
   private def replyFromRdap(
       event: SlashCommandInteractionEvent,
@@ -95,15 +81,11 @@ object WhoisCommand extends SlashCommand:
 
   private def entities(data: DataObject): Seq[DataObject] =
     if data.isNull("entities") then Seq.empty
-    else
-      val arr = data.getArray("entities")
-      (0 until arr.length()).map(i => arr.getObject(i))
+    else Json.objects(data.getArray("entities"))
 
   private def hasRole(entity: DataObject, role: String): Boolean =
     if entity.isNull("roles") then false
-    else
-      val roles = entity.getArray("roles")
-      (0 until roles.length()).exists(i => roles.getString(i) == role)
+    else Json.strings(entity.getArray("roles")).contains(role)
 
   private def registrarName(data: DataObject): Option[String] =
     entities(data).find(hasRole(_, "registrar")).flatMap(vcardFn)
@@ -134,11 +116,7 @@ object WhoisCommand extends SlashCommand:
   private def nameservers(data: DataObject): Option[String] =
     if data.isNull("nameservers") then None
     else
-      val ns = data.getArray("nameservers")
-      val names =
-        (0 until ns.length()).flatMap { i =>
-          Option(ns.getObject(i).getString("ldhName", "")).filter(_.nonEmpty)
-        }
+      val names = Json.objects(data.getArray("nameservers")).flatMap(Json.opt_string(_, "ldhName"))
       if names.isEmpty then None else Some(names.mkString(", "))
 
   private def dnssec(data: DataObject): Option[String] =
@@ -150,12 +128,8 @@ object WhoisCommand extends SlashCommand:
   private def statuses(data: DataObject): Option[String] =
     if data.isNull("status") then None
     else
-      val st = data.getArray("status")
-      val vals = (0 until st.length()).map(i => st.getString(i)).filter(_.nonEmpty)
+      val vals = Json.strings(data.getArray("status")).filter(_.nonEmpty)
       if vals.isEmpty then None else Some(vals.mkString(", "))
-
-  private def errorEmbed(description: String) =
-    EmbedBuilder().setColor(Color.RED).setDescription(description).build()
 
   private def formatDate(value: String): Option[String] =
     Option(value).filter(_.nonEmpty).flatMap { raw =>
