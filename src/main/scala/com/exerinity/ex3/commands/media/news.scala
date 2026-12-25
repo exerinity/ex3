@@ -2,6 +2,7 @@ package com.exerinity.ex3.commands.media
 
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
+import com.exerinity.ex3.corpus.EmbedCorpus.red
 import com.exerinity.ex3.corpus.ExerinityCorpus
 import com.exerinity.ex3.services.{ComponentSessions, HttpJson}
 import net.dv8tion.jda.api.EmbedBuilder
@@ -11,7 +12,6 @@ import net.dv8tion.jda.api.interactions.commands.OptionType
 import net.dv8tion.jda.api.interactions.commands.build.{Commands, OptionData}
 import net.dv8tion.jda.api.interactions.components.buttons.Button
 import net.dv8tion.jda.api.interactions.components.ActionRow
-import java.awt.Color
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 
@@ -98,5 +98,3 @@ object NewsCommand extends SlashCommand:
       .setThumbnail(a.imageUrl.getOrElse(placeholderThumb))
       .setFooter(s"Page ${index + 1} of ${articles.length}")
     builder.build()
-
-  private def red(text: String) = EmbedBuilder().setColor(Color.RED).setDescription(text).build()
