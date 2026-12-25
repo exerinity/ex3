@@ -13,6 +13,7 @@ import net.dv8tion.jda.api.interactions.commands.build.Commands
 import java.time.{Instant, ZoneId}
 import java.util.Locale
 import scala.jdk.CollectionConverters.*
+import scala.jdk.OptionConverters.*
 
 object StatsCommand extends SlashCommand:
 
@@ -22,18 +23,18 @@ object StatsCommand extends SlashCommand:
 
   def execute(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
     val jda = event.getJDA
-    val (verNum, verMisc) = BotStats.version
+    val version = BotStats.version
     val heap = BotStats.heapMb
     val ping = jda.getGatewayPing
     val guilds = jda.getGuilds.size()
     val clientId = jda.getSelfUser.getId
-    val load = BotStats.loadAverages().mkString(" ")
+    val load = BotStats.loadAverages().asScala.mkString(" ")
     val osInfo = sys.props.getOrElse("os.name", "unknown") + " " + sys.props.getOrElse("os.version", "")
 
     val processUptimeMs = System.currentTimeMillis() - ctx.processStartedAtMs
     val discordUptimeMs = ctx.botUptimeMs
     val systemUptime =
-      BotStats.systemUptimeMs.map(BotStats.uptimeSentence).getOrElse("n/a")
+      BotStats.systemUptimeMs.toScala.map(BotStats.uptimeSentence).getOrElse("n/a")
 
     val serverTime =
       Instant.now().atZone(ZoneId.systemDefault()).format(
@@ -42,7 +43,7 @@ object StatsCommand extends SlashCommand:
         ).withLocale(Locale.getDefault)
       )
 
-    val cpuUsage = BotStats.processCpuUsagePercent.map(p => s"$p%").getOrElse("n/a")
+    val cpuUsage = BotStats.processCpuUsagePercent.toScala.map(p => s"$p%").getOrElse("n/a")
     val heapMax =
       if heap.max > 0 then s"${heap.max}MB" else "unbounded"
 
@@ -77,7 +78,7 @@ object StatsCommand extends SlashCommand:
       .addField("Scala", BotStats.scalaVersion, true)
       .addField("JDA", net.dv8tion.jda.api.JDAInfo.VERSION, true)
       .addField("Operating system", osInfo, true)
-      .addField("ex3 version", s"v$verNum (${verMisc.toLowerCase(Locale.ROOT)})", true)
+      .addField("ex3 version", s"v${version.number} (${version.misc.toLowerCase(Locale.ROOT)})", true)
       .addField(
         "Totals",
         s"Members: ${BotStats.formatCount(BotStats.member_count(jda))}\nChannels: ${BotStats.formatCount(jda.getTextChannels.asScala.size + jda.getVoiceChannels.asScala.size)}",
