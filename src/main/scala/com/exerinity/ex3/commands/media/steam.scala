@@ -2,9 +2,10 @@ package com.exerinity.ex3.commands.media
 
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
-import com.exerinity.ex3.corpus.EmbedCorpus.red
 import com.exerinity.ex3.corpus.ExerinityCorpus
-import com.exerinity.ex3.services.{ComponentSessions, HttpJson}
+import com.exerinity.ex3.corpus.GuardCorpus.with_key
+import com.exerinity.ex3.corpus.ReplyCorpus.{NoResults, defer, defer_edit, fail, no_results}
+import com.exerinity.ex3.services.{ComponentSessions, HttpJson, Json, UrlCodec}
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
 import net.dv8tion.jda.api.events.interaction.component.StringSelectInteractionEvent
@@ -16,8 +17,6 @@ import net.dv8tion.jda.api.interactions.components.buttons.Button
 import net.dv8tion.jda.api.utils.data.{DataArray, DataObject}
 
 import java.awt.Color
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
 import scala.util.matching.Regex
 
 object SteamCommand extends SlashCommand:
@@ -25,6 +24,7 @@ object SteamCommand extends SlashCommand:
   def name: String = "steam"
 
   private val steamIdPattern: Regex = """^\d{17}$""".r
+  private val GameFailure = "Error fetching game :x:"
 
   def data =
     Commands
@@ -39,19 +39,12 @@ object SteamCommand extends SlashCommand:
       )
 
   def execute(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
-    ctx.config.steamKey match
-      case None =>
-        event.replyEmbeds(red("Steam API key is not configured :x:")).queue()
-      case Some(apiKey) =>
-        event.deferReply().queue(
-          _ =>
-            event.getSubcommandName match
-              case "user" => handleUser(event, apiKey)
-              case "game" => handleGame(event)
-              case _      => ()
-          ,
-          _.printStackTrace()
-        )
+    with_key(event, ctx.config.steamKey, "Steam API key") { apiKey =>
+      event.getSubcommandName match
+        case "user" => defer(event, ctx, "Error fetching user :x:")(handleUser(event, apiKey))
+        case "game" => defer(event, ctx, NoResults)(handleGame(event))
+        case _      => ()
+    }
 
   private def handleUser(event: SlashCommandInteractionEvent, apiKey: String): Unit =
     val input = event.getOption("id").getAsString.trim
@@ -60,14 +53,11 @@ object SteamCommand extends SlashCommand:
         case Some(id) => Right(id)
         case None     => resolveVanity(apiKey, input)
     steamId match
-      case Left(msg) =>
-        event.getHook.editOriginalEmbeds(red(msg)).queue()
-      case Right(sid) =>
-        try fetchPlayer(event, apiKey, sid)
-        catch case _: Throwable => event.getHook.editOriginalEmbeds(red("Error fetching user :x:")).queue()
+      case Left(msg)  => fail(event, msg)
+      case Right(sid) => fetchPlayer(event, apiKey, sid)
 
   private def resolveVanity(apiKey: String, vanity: String): Either[String, String] =
-    val enc = URLEncoder.encode(vanity, StandardCharsets.UTF_8)
+    val enc = UrlCodec.encode(vanity)
     val resp =
       HttpJson.get(
         s"https://api.steampowered.com/ISteamUser/ResolveVanityURL/v0001/?key=$apiKey&vanityurl=$enc"
@@ -86,8 +76,7 @@ object SteamCommand extends SlashCommand:
       )
     val data = DataObject.fromJson(resp.body())
     val players = data.getObject("response").getArray("players")
-    if players == null || players.isEmpty then
-      event.getHook.editOriginalEmbeds(red("No player found :no_entry:")).queue()
+    if players == null || players.isEmpty then fail(event, "No player found :no_entry:")
     else
       val p = players.getObject(0)
       val userEmbed = EmbedBuilder()
@@ -99,9 +88,9 @@ object SteamCommand extends SlashCommand:
         .addField("Status", if p.getInt("personastate", 0) == 0 then "Offline" else "Online", true)
       if !p.isNull("timecreated") then
         userEmbed.addField("Profile created", s"<t:${p.getLong("timecreated")}:R>", true)
-      optStr(p, "gameextrainfo").foreach(g => userEmbed.addField("Playing", g, true))
-      optStr(p, "realname").foreach(userEmbed.setAuthor(_, null, null))
-      optStr(p, "loccountrycode").foreach { cc =>
+      Json.opt_string(p, "gameextrainfo").foreach(g => userEmbed.addField("Playing", g, true))
+      Json.opt_string(p, "realname").foreach(userEmbed.setAuthor(_, null, null))
+      Json.opt_string(p, "loccountrycode").foreach { cc =>
         userEmbed.addField("Location", s":flag_${cc.toLowerCase}:", true)
       }
       val aliasesEmbed = buildAliases(p)
@@ -146,7 +135,7 @@ object SteamCommand extends SlashCommand:
           s"https://api.steampowered.com/ISteamUser/GetUserGroupList/v1/?key=$apiKey&steamid=$steamId"
         )
       val groups =
-        objectsIn(DataObject.fromJson(resp.body()).getObject("response").getArray("groups"))
+        Json.objects(DataObject.fromJson(resp.body()).getObject("response").getArray("groups"))
           .flatMap(o => if o.isNull("gid") then None else Some(o.getString("gid")))
       if groups.isEmpty then None
       else
@@ -156,7 +145,7 @@ object SteamCommand extends SlashCommand:
           val link = s"[$name](https://steamcommunity.com/gid/$gid)"
           if i % 2 == 1 then s"**$link**" else link
         }
-        val vanity = optStr(p, "vanityurl")
+        val vanity = Json.opt_string(p, "vanityurl")
         val groupsUrl = vanity match
           case Some(v) => s"https://steamcommunity.com/id/$v/groups/"
           case None    => s"https://steamcommunity.com/profiles/$steamId/groups/"
@@ -189,7 +178,7 @@ object SteamCommand extends SlashCommand:
       val gamesArr = DataObject.fromJson(resp.body()).getObject("response").getArray("games")
       if gamesArr == null || gamesArr.isEmpty then None
       else
-        val games = objectsIn(gamesArr).sortBy(-_.getInt("playtime_forever", 0)).take(5)
+        val games = Json.objects(gamesArr).sortBy(-_.getInt("playtime_forever", 0)).take(5)
         val lines = games.map { g =>
           val hours = g.getInt("playtime_forever", 0) / 60
           val lastPlayed =
@@ -211,91 +200,82 @@ object SteamCommand extends SlashCommand:
       val ach = stats.getArray("achievements")
       if ach == null then None
       else
-        val unlocked = objectsIn(ach).count(_.getInt("achieved", 0) == 1)
+        val unlocked = Json.objects(ach).count(_.getInt("achieved", 0) == 1)
         Some(s"$unlocked/${ach.length()}")
     catch case _: Throwable => None
 
   private def handleGame(event: SlashCommandInteractionEvent): Unit =
     val query = event.getOption("query").getAsString
-    val enc = URLEncoder.encode(query, StandardCharsets.UTF_8)
-    try
-      val resp = HttpJson.get(s"https://store.steampowered.com/api/storesearch/?cc=us&l=en&term=$enc&format=json")
-      if resp.statusCode() >= 300 then failGame(event)
+    val enc = UrlCodec.encode(query)
+    val resp = HttpJson.get(s"https://store.steampowered.com/api/storesearch/?cc=us&l=en&term=$enc&format=json")
+    if resp.statusCode() >= 300 then no_results(event)
+    else
+      val items = DataObject.fromJson(resp.body()).getArray("items")
+      if items == null || items.isEmpty then no_results(event)
       else
-        val items = DataObject.fromJson(resp.body()).getArray("items")
-        if items == null || items.isEmpty then failGame(event)
-        else
-          val menu =
-            StringSelectMenu
-              .create("steam_game_select")
-              .setPlaceholder("Select a game")
-              .setMaxValues(1)
-          val count = math.min(25, items.length())
-          (0 until count).foreach { i =>
-            val g = items.getObject(i)
-            menu.addOption(g.getString("name", "?").take(100), g.getInt("id", 0).toString)
-          }
-          val embed =
-            EmbedBuilder()
-              .setColor(Color.WHITE)
-              .setDescription(s"""Results for "$query":""")
-              .build()
-          val row = ActionRow.of(menu.build())
-          event.getHook.editOriginalEmbeds(embed).setComponents(row).queue { message =>
-            ComponentSessions.putSteamGame(
-              message.getIdLong,
-              ComponentSessions.SteamGameSession(event.getUser.getIdLong)
-            )
-          }
-    catch case _: Throwable => failGame(event)
+        val menu =
+          StringSelectMenu
+            .create("steam_game_select")
+            .setPlaceholder("Select a game")
+            .setMaxValues(1)
+        val count = math.min(25, items.length())
+        (0 until count).foreach { i =>
+          val g = items.getObject(i)
+          menu.addOption(g.getString("name", "?").take(100), g.getInt("id", 0).toString)
+        }
+        val embed =
+          EmbedBuilder()
+            .setColor(Color.WHITE)
+            .setDescription(s"""Results for "$query":""")
+            .build()
+        val row = ActionRow.of(menu.build())
+        event.getHook.editOriginalEmbeds(embed).setComponents(row).queue { message =>
+          ComponentSessions.steam_game.put(
+            message.getIdLong,
+            ComponentSessions.SteamGameSession(event.getUser.getIdLong)
+          )
+        }
 
-  def onGameSelect(event: StringSelectInteractionEvent): Unit =
-    if ComponentSessions.claim(event, ComponentSessions.getSteamGame(event.getMessageIdLong)) == null then return
+  def onGameSelect(event: StringSelectInteractionEvent, ctx: Corpus): Unit =
+    if ComponentSessions.steam_game.claim(event) == null then return
     val appId = event.getValues.get(0)
-    ComponentSessions.removeSteamGame(event.getMessageIdLong)
-    event.deferEdit().queue(
-      _ =>
-        try
-          val resp =
-            HttpJson.get(s"https://store.steampowered.com/api/appdetails/?appids=$appId&cc=us&l=en")
-          if resp.statusCode() >= 300 then
-            event.getHook.editOriginal("Error").setComponents().queue()
-          else
-            val root = DataObject.fromJson(resp.body())
-            val entry = root.getObject(appId)
-            if entry == null || !entry.getBoolean("success", false) then
-              event.getHook.editOriginal("Error").setComponents().queue()
-            else
-              val game = buildGameEmbed(appId, entry.getObject("data"))
-              event.getHook.editOriginalEmbeds(game).setComponents().queue()
-        catch case _: Throwable => event.getHook.editOriginal("Error").setComponents().queue()
-      ,
-      _.printStackTrace()
-    )
+    ComponentSessions.steam_game.remove(event.getMessageIdLong)
+    defer_edit(event, ctx, GameFailure) {
+      val resp =
+        HttpJson.get(s"https://store.steampowered.com/api/appdetails/?appids=$appId&cc=us&l=en")
+      if resp.statusCode() >= 300 then fail(event, GameFailure)
+      else
+        val root = DataObject.fromJson(resp.body())
+        val entry = root.getObject(appId)
+        if entry == null || !entry.getBoolean("success", false) then fail(event, GameFailure)
+        else
+          val game = buildGameEmbed(appId, entry.getObject("data"))
+          event.getHook.editOriginalEmbeds(game).setComponents().queue()
+    }
 
   private def buildGameEmbed(appId: String, data: DataObject): net.dv8tion.jda.api.entities.MessageEmbed =
-    val platforms = data.getObject("platforms")
+    val platforms = Json.opt_object(data, "platforms")
     def platformYes(key: String): String =
-      if platforms != null && platforms.getBoolean(key, false) then "Yes" else "No"
+      if platforms.exists(_.getBoolean(key, false)) then "Yes" else "No"
     val price =
-      Option(data.getObject("price_overview"))
+      Json.opt_object(data, "price_overview")
         .map(_.getString("final_formatted", "Free"))
         .getOrElse("Free")
     val meta =
-      Option(data.getObject("metacritic"))
+      Json.opt_object(data, "metacritic")
         .map(_.getInt("score", 0).toString)
         .getOrElse("No Metacritic review")
-    val genres = objectsIn(data.getArray("genres")).map(_.getString("description", "")).filter(_.nonEmpty).mkString(", ")
-    val developers = stringsIn(data.getArray("developers")).mkString(", ")
-    val publishers = stringsIn(data.getArray("publishers")).mkString(", ")
+    val genres = Json.objects(data, "genres").flatMap(Json.opt_string(_, "description")).mkString(", ")
+    val developers = Json.strings(data, "developers").mkString(", ")
+    val publishers = Json.strings(data, "publishers").mkString(", ")
     val release =
-      Option(data.getObject("release_date")).map(_.getString("date", "")).getOrElse("")
+      Json.opt_object(data, "release_date").map(_.getString("date", "")).getOrElse("")
     val builder = EmbedBuilder()
       .setColor(ExerinityCorpus.Accent)
       .setTitle(data.getString("name", ""))
       .setUrl(s"https://store.steampowered.com/app/$appId")
       .setDescription(data.getString("short_description", ""))
-      .setImage(data.getString("header_image", ""))
+      .setImage(Json.opt_string(data, "header_image").orNull)
       .addField("Price", price, true)
       .addField("Metacritic", meta, true)
       .addField("Genres", if genres.nonEmpty then genres else "-", false)
@@ -308,16 +288,3 @@ object SteamCommand extends SlashCommand:
         false
       )
     builder.build()
-
-  private def stringsIn(array: DataArray): Seq[String] =
-    if array == null then Seq.empty else (0 until array.length()).map(array.getString)
-
-  private def failGame(event: SlashCommandInteractionEvent): Unit =
-    event.getHook.editOriginalEmbeds(red("No results :no_entry:")).queue()
-
-  private def objectsIn(array: DataArray): Seq[DataObject] =
-    if array == null then Seq.empty else (0 until array.length()).map(array.getObject)
-
-  private def optStr(o: DataObject, key: String): Option[String] =
-    if o.isNull(key) then None
-    else Option(o.getString(key, null)).filter(_.nonEmpty)
