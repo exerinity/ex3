@@ -32,8 +32,8 @@ object ComponentHandler:
   def handleSelect(event: StringSelectInteractionEvent, ctx: Corpus): Unit =
     event.getComponentId match
       case "select_video"      => YoutubeCommand.onVideoSelect(event, ctx)
-      case "select_thumbnail"  => ThumbnailCommand.onVideoSelect(event)
-      case "steam_game_select"  => SteamCommand.onGameSelect(event)
-      case "roblox_game_select" => RobloxCommand.onGameSelect(event)
+      case "select_thumbnail"  => ThumbnailCommand.onVideoSelect(event, ctx)
+      case "steam_game_select"  => SteamCommand.onGameSelect(event, ctx)
+      case "roblox_game_select" => RobloxCommand.onGameSelect(event, ctx)
       case id if id.startsWith("commands_") => CommandsCommand.onSelect(event)
       case _                      => ()
