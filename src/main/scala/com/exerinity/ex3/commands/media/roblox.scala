@@ -2,6 +2,7 @@ package com.exerinity.ex3.commands.media
 
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.{Corpus, ExerinityCorpus}
+import com.exerinity.ex3.corpus.EmbedCorpus.red
 import com.exerinity.ex3.services.{ComponentSessions, HttpJson}
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
@@ -242,5 +243,3 @@ object RobloxCommand extends SlashCommand:
 
   private def failSearch(event: SlashCommandInteractionEvent): Unit =
     event.getHook.editOriginalEmbeds(red("No results :no_entry:")).queue()
-
-  private def red(text: String) = EmbedBuilder().setColor(Color.RED).setDescription(text).build()
