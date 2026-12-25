@@ -2,9 +2,9 @@ package com.exerinity.ex3.commands.tools
 
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
-import com.exerinity.ex3.corpus.EmbedCorpus.red
 import com.exerinity.ex3.corpus.ExerinityCorpus
-import com.exerinity.ex3.services.HttpJson
+import com.exerinity.ex3.corpus.ReplyCorpus.{defer, fail}
+import com.exerinity.ex3.services.{HttpJson, Json}
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
 import net.dv8tion.jda.api.interactions.commands.OptionType
@@ -23,81 +23,59 @@ object MastodonCommand extends SlashCommand:
       )
 
   def execute(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
-    event.deferReply().queue(
-      _ =>
-        val instance = event.getOption("instance").getAsString.toLowerCase.trim
-        val hostRegex = """^([a-z0-9-]+\.)+[a-z]{2,}$""".r
-        if hostRegex.findFirstIn(instance).isEmpty then
-          event.getHook
-            .editOriginalEmbeds(red("Invalid instance hostname provided :no_entry:"))
-            .queue()
-        else
-          try
-            val resp = HttpJson.get(s"https://$instance/api/v1/instance")
-            if resp.statusCode() >= 300 then throw new RuntimeException(resp.body())
-            val data = DataObject.fromJson(resp.body())
-            val stats = data.getObject("stats")
-            val embed = EmbedBuilder()
-              .setTitle(Option(data.getString("title", null)).getOrElse(instance))
-              .setUrl(s"https://$instance")
-              .setDescription(
-                stripHtml(Option(data.getString("short_description", null)).getOrElse("")).take(250)
-              )
-              .setColor(ExerinityCorpus.Accent)
-            embed.addField("Domain", Option(data.getString("uri", null)).getOrElse(instance), true)
-            embed.addField("Version", Option(data.getString("version", null)).getOrElse("Unknown"), true)
-            embed.addField(
-              "Users",
-              if stats != null then stats.getInt("user_count", 0).toString else "N/A",
-              true
-            )
-            embed.addField(
-              "Statuses",
-              if stats != null then stats.getInt("status_count", 0).toString else "N/A",
-              true
-            )
-            embed.addField(
-              "Connected Domains",
-              if stats != null then stats.getInt("domain_count", 0).toString else "N/A",
-              true
-            )
-            embed.addField("Contact Email", Option(data.getString("email", null)).getOrElse("N/A"), true)
-            val contact = data.getObject("contact_account")
-            val admin =
-              if contact != null && contact.getString("username", "").nonEmpty then
-                s"@${contact.getString("username")}@$instance"
-              else "N/A"
-            embed.addField("Admin Account", admin, true)
-            embed.addField(
-              "Registrations",
-              if data.getBoolean("registrations", false) then "Open" else "Closed",
-              true
-            )
-            embed.addField(
-              "Approval Required",
-              if data.getBoolean("approval_required", false) then "Yes" else "No",
-              true
-            )
-            val rules = data.getArray("rules")
-            if rules != null && !rules.isEmpty then
-              val list = (0 until Math.min(5, rules.length()))
-                .map(i => s"- ${rules.getObject(i).getString("text", "")}")
-                .mkString("\n")
-              embed.addField("Rules", if list.nonEmpty then list else "None listed, go wild", false)
-            val thumb = data.getString("thumbnail", "")
-            if thumb.nonEmpty then embed.setThumbnail(thumb)
-            event.getHook.editOriginalEmbeds(embed.build()).queue()
-          catch
-            case e: Throwable =>
-              val msg = e.getMessage
-              if msg != null && (msg.contains("not found") || msg.contains("bad request")) then
-                event.getHook
-                  .editOriginalEmbeds(red("This doesn't seem to be a Mastodon instance"))
-                  .queue()
-              else event.getHook.editOriginal(msg).queue()
-      ,
-      _.printStackTrace()
+    defer(event, ctx) {
+      val instance = event.getOption("instance").getAsString.toLowerCase.trim
+      val hostRegex = """^([a-z0-9-]+\.)+[a-z]{2,}$""".r
+      if hostRegex.findFirstIn(instance).isEmpty then fail(event, "Invalid instance hostname provided :no_entry:")
+      else
+        try lookup(event, instance)
+        catch
+          case e: Throwable =>
+            val msg = e.getMessage
+            if msg != null && (msg.contains("not found") || msg.contains("bad request")) then
+              fail(event, "This doesn't seem to be a Mastodon instance")
+            else event.getHook.editOriginal(msg).queue()
+    }
+
+  private def lookup(event: SlashCommandInteractionEvent, instance: String): Unit =
+    val resp = HttpJson.get(s"https://$instance/api/v1/instance")
+    if resp.statusCode() >= 300 then throw new RuntimeException(resp.body())
+    val data = DataObject.fromJson(resp.body())
+    val stats = Json.opt_object(data, "stats")
+    def stat(key: String): String = stats.map(_.getInt(key, 0).toString).getOrElse("N/A")
+    val embed = EmbedBuilder()
+      .setTitle(Json.opt_string(data, "title").getOrElse(instance))
+      .setUrl(s"https://$instance")
+      .setDescription(stripHtml(Json.opt_string(data, "short_description").getOrElse("")).take(250))
+      .setColor(ExerinityCorpus.Accent)
+    embed.addField("Domain", Json.opt_string(data, "uri").getOrElse(instance), true)
+    embed.addField("Version", Json.opt_string(data, "version").getOrElse("Unknown"), true)
+    embed.addField("Users", stat("user_count"), true)
+    embed.addField("Statuses", stat("status_count"), true)
+    embed.addField("Connected Domains", stat("domain_count"), true)
+    embed.addField("Contact Email", Json.opt_string(data, "email").getOrElse("N/A"), true)
+    val admin =
+      Json.opt_object(data, "contact_account")
+        .flatMap(Json.opt_string(_, "username"))
+        .map(username => s"@$username@$instance")
+        .getOrElse("N/A")
+    embed.addField("Admin Account", admin, true)
+    embed.addField(
+      "Registrations",
+      if data.getBoolean("registrations", false) then "Open" else "Closed",
+      true
     )
+    embed.addField(
+      "Approval Required",
+      if data.getBoolean("approval_required", false) then "Yes" else "No",
+      true
+    )
+    val rules = Json.objects(data, "rules").take(5)
+    if rules.nonEmpty then
+      embed.addField("Rules", rules.map(r => s"- ${r.getString("text", "")}").mkString("\n"), false)
+    val thumb = data.getString("thumbnail", "")
+    if thumb.nonEmpty then embed.setThumbnail(thumb)
+    event.getHook.editOriginalEmbeds(embed.build()).queue()
 
   private def stripHtml(html: String): String =
     html.replaceAll("<[^>]+>", "").replaceAll("&[^;]+;", "")
