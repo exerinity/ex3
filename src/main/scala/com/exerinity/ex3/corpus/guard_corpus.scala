@@ -3,6 +3,9 @@ package com.exerinity.ex3.corpus
 import com.exerinity.ex3.corpus.ReplyCorpus.deny
 import net.dv8tion.jda.api.interactions.callbacks.IReplyCallback
 
+import java.util.Optional
+import scala.jdk.OptionConverters.*
+
 object GuardCorpus:
 
   val GuildOnly: String = "This command can only be used in a server I am in :no_entry:"
@@ -16,22 +19,22 @@ object GuardCorpus:
 
   def with_key(
       event: IReplyCallback,
-      key: Option[String],
+      key: Optional[String],
       label: String,
       ephemeral: Boolean = false
   )(body: String => Unit): Unit =
-    key match
+    key.toScala match
       case None        => deny(event, s"$label is not configured :x:", ephemeral)
       case Some(value) => body(value)
 
   def with_credentials(
       event: IReplyCallback,
-      id: Option[String],
-      secret: Option[String],
+      id: Optional[String],
+      secret: Optional[String],
       label: String,
       ephemeral: Boolean = false
   )(body: (String, String) => Unit): Unit =
-    (id, secret) match
+    (id.toScala, secret.toScala) match
       case (Some(i), Some(s)) => body(i, s)
       case _                  => deny(event, s"$label credentials are not configured :x:", ephemeral)
 
