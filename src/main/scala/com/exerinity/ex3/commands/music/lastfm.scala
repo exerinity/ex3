@@ -2,17 +2,16 @@ package com.exerinity.ex3.commands.music
 
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
-import com.exerinity.ex3.corpus.EmbedCorpus.red
 import com.exerinity.ex3.corpus.ExerinityCorpus
-import com.exerinity.ex3.services.HttpJson
+import com.exerinity.ex3.corpus.GuardCorpus.with_key
+import com.exerinity.ex3.corpus.OptionCorpus.flag
+import com.exerinity.ex3.corpus.ReplyCorpus.{defer, deny}
+import com.exerinity.ex3.services.{HttpJson, Json, UrlCodec}
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
 import net.dv8tion.jda.api.interactions.commands.OptionType
 import net.dv8tion.jda.api.interactions.commands.build.{Commands, OptionData}
-import net.dv8tion.jda.api.utils.data.{DataArray, DataObject}
-
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
+import net.dv8tion.jda.api.utils.data.DataObject
 
 object LastfmCommand extends SlashCommand:
 
@@ -28,26 +27,16 @@ object LastfmCommand extends SlashCommand:
       )
 
   def execute(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
-    ctx.config.lastfmApiKey match
-      case None =>
-        event.replyEmbeds(red("Last.fm API key is not configured :x:")).queue()
-      case Some(key) =>
-        val user = event.getOption("username").getAsString
-        val show2 = Option(event.getOption("only_latest")).exists(_.getAsBoolean)
-        val show3 = Option(event.getOption("only_list")).exists(_.getAsBoolean)
-        if show2 && show3 then
-          event
-            .replyEmbeds(red("You cannot use both options at the same time!"))
-            .queue()
-        else
-          val enc = URLEncoder.encode(user, StandardCharsets.UTF_8)
-          event.deferReply().queue(
-            _ =>
-              try lookup(event, user, enc, key, show2, show3)
-              catch case _: Throwable => event.getHook.editOriginalEmbeds(red("Failed to load :no_entry:")).queue()
-            ,
-            _.printStackTrace()
-          )
+    with_key(event, ctx.config.lastfmApiKey, "Last.fm API key") { key =>
+      val user = event.getOption("username").getAsString
+      val show2 = flag(event, "only_latest")
+      val show3 = flag(event, "only_list")
+      if show2 && show3 then deny(event, "You cannot use both options at the same time!")
+      else
+        defer(event, ctx, "Failed to load :no_entry:")(
+          lookup(event, user, UrlCodec.encode(user), key, show2, show3)
+        )
+    }
 
   private def lookup(
       event: SlashCommandInteractionEvent,
@@ -66,7 +55,7 @@ object LastfmCommand extends SlashCommand:
           .body()
       )
     if !uinf.isNull("error") then
-      event.getHook.editOriginal(s"Error: ${uinf.getObject("error").getString("message", "")}").queue()
+      event.getHook.editOriginal(s"Error: ${uinf.getString("message", "")}").queue()
     else
       val rin = DataObject.fromJson(
         HttpJson
@@ -76,7 +65,7 @@ object LastfmCommand extends SlashCommand:
           .body()
       )
       val usr = uinf.getObject("user")
-      val tracks = rin.getObject("recenttracks").getArray("track")
+      val tracks = Json.opt_object(rin, "recenttracks").map(Json.objects(_, "track")).getOrElse(Seq.empty)
       val embed1 = buildListEmbed(usr, tracks)
       val embed2 = buildLatestEmbed(usr, tracks)
       if !show2 && !show3 then event.getHook.editOriginalEmbeds(embed1, embed2.build()).queue()
@@ -85,14 +74,11 @@ object LastfmCommand extends SlashCommand:
         event.getHook.editOriginalEmbeds(embed2.build()).queue()
       else event.getHook.editOriginalEmbeds(embed1).queue()
 
-  private def buildListEmbed(usr: DataObject, tracks: DataArray): net.dv8tion.jda.api.entities.MessageEmbed =
-    val thumb =
-      imageUrl(usr.getArray("image"), "large")
+  private def buildListEmbed(usr: DataObject, tracks: Seq[DataObject]): net.dv8tion.jda.api.entities.MessageEmbed =
     val desc =
-      if tracks == null || tracks.isEmpty then "No recent scrobbles found"
+      if tracks.isEmpty then "No recent scrobbles found"
       else
-        (0 until tracks.length()).map { i =>
-          val track = tracks.getObject(i)
+        tracks.map { track =>
           val artist = track.getObject("artist").getString("#text", "Unknown Artist")
           val song = track.getString("name", "Unknown Song")
           val time = if track.isNull("date") then "Now playing" else track.getObject("date").getString("#text", "")
@@ -103,7 +89,7 @@ object LastfmCommand extends SlashCommand:
       .setColor(ExerinityCorpus.Accent)
       .setTitle(usr.getString("name", ""))
       .setUrl(usr.getString("url", ""))
-      .setThumbnail(Option(thumb).filter(_.nonEmpty).orNull)
+      .setThumbnail(imageUrl(usr, "large").orNull)
     embed.addField("Scrobbles", usr.getString("playcount", "N/A"), true)
     embed.addField("Tracks", usr.getString("track_count", "N/A"), true)
     embed.addField("Albums", usr.getString("album_count", "N/A"), true)
@@ -117,28 +103,20 @@ object LastfmCommand extends SlashCommand:
     embed.setDescription(desc)
     embed.build()
 
-  private def buildLatestEmbed(usr: DataObject, tracks: DataArray): EmbedBuilder =
-    val latest = if tracks != null && tracks.length() > 0 then tracks.getObject(0) else null
+  private def buildLatestEmbed(usr: DataObject, tracks: Seq[DataObject]): EmbedBuilder =
     val embed = EmbedBuilder().setColor(ExerinityCorpus.Accent)
-    if latest == null then embed.setDescription("No recent activity")
-    else
-      val artist = latest.getObject("artist").getString("#text", "unknown artist")
-      val album = latest.getObject("album").getString("#text", "not sure lol")
-      val when = if latest.isNull("date") then "Now playing" else latest.getObject("date").getString("#text", "")
-      embed.setAuthor(when)
-      embed.setDescription(
-        s"**[${latest.getString("name", "")}](${latest.getString("url", "#")})** by **$artist** from the album **$album**\n"
-      )
-      embed.setThumbnail(Option(imageUrl(latest.getArray("image"), "extralarge")).filter(_.nonEmpty).orNull)
+    tracks.headOption match
+      case None => embed.setDescription("No recent activity")
+      case Some(latest) =>
+        val artist = latest.getObject("artist").getString("#text", "unknown artist")
+        val album = latest.getObject("album").getString("#text", "not sure lol")
+        val when = if latest.isNull("date") then "Now playing" else latest.getObject("date").getString("#text", "")
+        embed.setAuthor(when)
+        embed.setDescription(
+          s"**[${latest.getString("name", "")}](${latest.getString("url", "#")})** by **$artist** from the album **$album**\n"
+        )
+        embed.setThumbnail(imageUrl(latest, "extralarge").orNull)
     embed
 
-  private def imageUrl(images: DataArray, size: String): String =
-    if images == null then ""
-    else
-      var i = 0
-      var found = ""
-      while i < images.length() do
-        val o = images.getObject(i)
-        if o.getString("size", "") == size then found = o.getString("#text", "")
-        i += 1
-      found
+  private def imageUrl(o: DataObject, size: String): Option[String] =
+    Json.objects(o, "image").find(_.getString("size", "") == size).flatMap(Json.opt_string(_, "#text"))
