@@ -2,6 +2,7 @@ package com.exerinity.ex3.commands.tools
 
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
+import com.exerinity.ex3.corpus.EmbedCorpus.red
 import com.exerinity.ex3.corpus.ExerinityCorpus
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel
@@ -9,7 +10,6 @@ import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEve
 import net.dv8tion.jda.api.interactions.commands.OptionType
 import net.dv8tion.jda.api.interactions.commands.build.{Commands, OptionData}
 
-import java.awt.Color
 import java.time.format.DateTimeFormatter
 
 object ChannelCommand extends SlashCommand:
@@ -63,5 +63,3 @@ object ChannelCommand extends SlashCommand:
         event.replyEmbeds(embed.build()).queue()
       case _ =>
         event.replyEmbeds(red("Channel not found :no_entry:")).queue()
-
-  private def red(text: String) = EmbedBuilder().setColor(Color.RED).setDescription(text).build()
