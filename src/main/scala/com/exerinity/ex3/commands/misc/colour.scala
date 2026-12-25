@@ -2,6 +2,7 @@ package com.exerinity.ex3.commands.misc
 
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
+import com.exerinity.ex3.corpus.ReplyCorpus.deny
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
 import net.dv8tion.jda.api.interactions.commands.OptionType
@@ -41,7 +42,7 @@ object ColourCommand extends SlashCommand:
           .build()
         event.replyEmbeds(embed).addFiles(FileUpload.fromData(png, fileName)).queue()
       case _ =>
-        event.replyEmbeds(EmbedBuilder().setColor(Color.RED).setDescription("That hex code is invalid :no_entry:").build()).queue()
+        deny(event, "That hex code is invalid :no_entry:")
 
   private def swatchPng(colour: Color, size: Int): Array[Byte] =
     val image = new BufferedImage(size, size, BufferedImage.TYPE_INT_RGB)
