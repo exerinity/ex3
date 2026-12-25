@@ -69,7 +69,7 @@ object StatsCommand extends SlashCommand:
       )
       .addField(
         "Commands executed",
-        s"Since ready: ${BotStats.formatCount(ctx.sessionExecs)}\nIn total: ${BotStats.formatCount(ctx.execCounter.total)}",
+        s"Since ready: ${BotStats.formatCount(ctx.sessionExecs.get())}\nIn total: ${BotStats.formatCount(ctx.execCounter.total)}",
         true
       )
       .addField("JVM", s"${sys.props.getOrElse("java.version", "?")}\n${BotStats.jvmRuntime}", false)
