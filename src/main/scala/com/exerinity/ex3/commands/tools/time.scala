@@ -3,6 +3,7 @@ package com.exerinity.ex3.commands.tools
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
 import com.exerinity.ex3.corpus.ExerinityCorpus
+import com.exerinity.ex3.corpus.ReplyCorpus.deny
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
 import net.dv8tion.jda.api.interactions.commands.OptionType
@@ -31,11 +32,7 @@ object TimeCommand extends SlashCommand:
   def execute(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
     val offset = Option(event.getOption("offset")).map(_.getAsInt).getOrElse(0)
     if offset < -12 || offset > 14 then
-      val embed = EmbedBuilder()
-        .setColor(java.awt.Color.RED)
-        .setDescription("Offset must be between -12 and +14 :no_entry:")
-        .build()
-      event.replyEmbeds(embed).queue()
+      deny(event, "Offset must be between -12 and +14 :no_entry:")
       return
 
     val shifted = Instant.now().plusSeconds(offset.toLong * 3600L)
