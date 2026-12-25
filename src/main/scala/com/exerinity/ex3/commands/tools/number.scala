@@ -3,7 +3,10 @@ package com.exerinity.ex3.commands.tools
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
 import com.exerinity.ex3.corpus.ExerinityCorpus
-import com.exerinity.ex3.services.HttpJson
+import com.exerinity.ex3.corpus.GuardCorpus.with_key
+import com.exerinity.ex3.corpus.OptionCorpus.flag
+import com.exerinity.ex3.corpus.ReplyCorpus.defer
+import com.exerinity.ex3.services.{HttpJson, UrlCodec}
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
 import net.dv8tion.jda.api.interactions.commands.OptionType
@@ -11,8 +14,6 @@ import net.dv8tion.jda.api.interactions.commands.build.{Commands, OptionData}
 import net.dv8tion.jda.api.utils.data.DataObject
 
 import java.awt.Color
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
 
 object NumberCommand extends SlashCommand:
 
@@ -37,30 +38,11 @@ object NumberCommand extends SlashCommand:
       )
 
   def execute(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
-    val num = event.getOption("number").getAsString
-    val ephemeral = Option(event.getOption("ephemeral")).exists(_.getAsBoolean)
-    ctx.config.abstractApiKey match
-      case None =>
-        val embed =
-          EmbedBuilder()
-            .setColor(Color.RED)
-            .setDescription("ABSTRACT is not configured on the bot")
-            .build()
-        event.replyEmbeds(embed).setEphemeral(true).queue()
-      case Some(key) =>
-        val encoded = URLEncoder.encode(num, StandardCharsets.UTF_8)
-        val url = s"https://phoneintelligence.abstractapi.com/v1/?api_key=$key&phone=$encoded"
-        event.deferReply(ephemeral).queue(
-          _ =>
-            try lookup(event, url)
-            catch
-              case _: Throwable =>
-                val embed =
-                  EmbedBuilder().setColor(Color.RED).setDescription("Could not look up that number").build()
-                event.getHook.editOriginalEmbeds(embed).queue()
-          ,
-          _.printStackTrace()
-        )
+    with_key(event, ctx.config.abstractApiKey, "Abstract API key", ephemeral = true) { key =>
+      val encoded = UrlCodec.encode(event.getOption("number").getAsString)
+      val url = s"https://phoneintelligence.abstractapi.com/v1/?api_key=$key&phone=$encoded"
+      defer(event, ctx, "Could not look up that number", flag(event, "ephemeral"))(lookup(event, url))
+    }
 
   private def lookup(event: SlashCommandInteractionEvent, url: String): Unit =
     val response = HttpJson.get(url)
