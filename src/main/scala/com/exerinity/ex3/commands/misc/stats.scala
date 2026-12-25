@@ -79,8 +79,8 @@ object StatsCommand extends SlashCommand:
       .addField("Operating system", osInfo, true)
       .addField("ex3 version", s"v$verNum (${verMisc.toLowerCase(Locale.ROOT)})", true)
       .addField(
-        "Cached",
-        s"Members: ${BotStats.formatCount(jda.getUsers.size)}\nChannels: ${BotStats.formatCount(jda.getTextChannels.asScala.size + jda.getVoiceChannels.asScala.size)}",
+        "Totals",
+        s"Members: ${BotStats.formatCount(BotStats.member_count(jda))}\nChannels: ${BotStats.formatCount(jda.getTextChannels.asScala.size + jda.getVoiceChannels.asScala.size)}",
         true
       )
       .setFooter(
