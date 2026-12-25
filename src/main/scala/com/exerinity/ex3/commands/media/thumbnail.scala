@@ -2,9 +2,10 @@ package com.exerinity.ex3.commands.media
 
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
-import com.exerinity.ex3.corpus.EmbedCorpus.red
 import com.exerinity.ex3.corpus.ExerinityCorpus
-import com.exerinity.ex3.services.{ComponentSessions, HttpJson}
+import com.exerinity.ex3.corpus.GuardCorpus.with_key
+import com.exerinity.ex3.corpus.ReplyCorpus.{NoResults, defer, defer_edit, no_results}
+import com.exerinity.ex3.services.{ComponentSessions, HttpJson, UrlCodec}
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
 import net.dv8tion.jda.api.events.interaction.component.StringSelectInteractionEvent
@@ -13,9 +14,6 @@ import net.dv8tion.jda.api.interactions.commands.build.{Commands, OptionData}
 import net.dv8tion.jda.api.interactions.components.selections.StringSelectMenu
 import net.dv8tion.jda.api.interactions.components.ActionRow
 import net.dv8tion.jda.api.utils.data.DataObject
-
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
 
 object ThumbnailCommand extends SlashCommand:
 
@@ -27,19 +25,10 @@ object ThumbnailCommand extends SlashCommand:
       .addOptions(OptionData(OptionType.STRING, "query", "the search term to find videos", true))
 
   def execute(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
-    ctx.config.youtubeApiKey match
-      case None =>
-        event.replyEmbeds(red("YouTube API key is not configured :x:")).queue()
-      case Some(apiKey) =>
-        val query = event.getOption("query").getAsString
-        val enc = URLEncoder.encode(query, StandardCharsets.UTF_8)
-        event.deferReply().queue(
-          _ =>
-            try search(event, enc, apiKey)
-            catch case _: Throwable => event.getHook.editOriginalEmbeds(red("No results :no_entry:")).queue()
-          ,
-          _.printStackTrace()
-        )
+    with_key(event, ctx.config.youtubeApiKey, "YouTube API key") { apiKey =>
+      val enc = UrlCodec.encode(event.getOption("query").getAsString)
+      defer(event, ctx, NoResults)(search(event, enc, apiKey))
+    }
 
   private def search(event: SlashCommandInteractionEvent, enc: String, apiKey: String): Unit =
     val data =
@@ -51,7 +40,7 @@ object ThumbnailCommand extends SlashCommand:
           .body()
       )
     val items = data.getArray("items")
-    if items == null || items.isEmpty then event.getHook.editOriginalEmbeds(red("No results :no_entry:")).queue()
+    if items == null || items.isEmpty then no_results(event)
     else
       val menu =
         StringSelectMenu
@@ -76,14 +65,14 @@ object ThumbnailCommand extends SlashCommand:
         )
         .setComponents(row)
         .queue { message =>
-          ComponentSessions.putThumbnail(
+          ComponentSessions.thumbnail.put(
             message.getIdLong,
             ComponentSessions.ThumbnailSession(event.getUser.getIdLong, entries)
           )
         }
 
-  def onVideoSelect(event: StringSelectInteractionEvent): Unit =
-    val session = ComponentSessions.claim(event, ComponentSessions.getThumbnail(event.getMessageIdLong))
+  def onVideoSelect(event: StringSelectInteractionEvent, ctx: Corpus): Unit =
+    val session = ComponentSessions.thumbnail.claim(event)
     if session == null then return
     val videoId = event.getValues.get(0)
     val selected = session.items.find(_.videoId == videoId).getOrElse(session.items.head)
@@ -97,8 +86,5 @@ object ThumbnailCommand extends SlashCommand:
       .setImage(s"https://i.ytimg.com/vi/$videoId/maxresdefault.jpg")
       .setAuthor(selected.channelTitle, null, null)
       .build()
-    ComponentSessions.removeThumbnail(event.getMessageIdLong)
-    event.deferEdit().queue(
-      _ => event.getHook.editOriginalEmbeds(embed).setComponents().queue(),
-      _.printStackTrace()
-    )
+    ComponentSessions.thumbnail.remove(event.getMessageIdLong)
+    defer_edit(event, ctx)(event.getHook.editOriginalEmbeds(embed).setComponents().queue())
