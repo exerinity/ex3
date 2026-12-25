@@ -4,7 +4,8 @@ import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
 import com.exerinity.ex3.corpus.ExerinityCorpus
 import com.exerinity.ex3.discord.BotStats
-import com.exerinity.ex3.corpus.CommandCorpus
+import com.exerinity.ex3.corpus.{CommandCorpus, LinkCorpus}
+import com.exerinity.ex3.corpus.TextCorpus.clip
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
 import net.dv8tion.jda.api.interactions.commands.build.Commands
@@ -47,7 +48,7 @@ object StatsCommand extends SlashCommand:
 
     val embed = EmbedBuilder()
       .setColor(ExerinityCorpus.Accent)
-      .addField("CPU", clipField(BotStats.cpuModel), false)
+      .addField("CPU", clip(BotStats.cpuModel, 250), false)
       .addField("CPU usage", cpuUsage, true)
       .addField(
         "Heap",
@@ -59,7 +60,7 @@ object StatsCommand extends SlashCommand:
       .addField("Connection", jda.getStatus.name, true)
       .addField(
         "Servers",
-        s"[**${BotStats.formatCount(guilds)}**](https://discord.com/oauth2/authorize?client_id=$clientId)",
+        s"[**${BotStats.formatCount(guilds)}**](${LinkCorpus.invite(clientId)})",
         true
       )
       .addField(
@@ -92,6 +93,3 @@ object StatsCommand extends SlashCommand:
       .build()
 
     event.replyEmbeds(embed).queue()
-
-  private def clipField(text: String, max: Int = 250): String =
-    if text.length <= max then text else text.take(max - 3) + "..."
