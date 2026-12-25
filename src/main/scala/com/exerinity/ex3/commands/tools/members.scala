@@ -3,11 +3,10 @@ package com.exerinity.ex3.commands.tools
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
 import com.exerinity.ex3.corpus.ExerinityCorpus
+import com.exerinity.ex3.corpus.GuardCorpus.require_guild
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
 import net.dv8tion.jda.api.interactions.commands.build.Commands
-
-import java.awt.Color
 
 object MembersCommand extends SlashCommand:
 
@@ -16,13 +15,7 @@ object MembersCommand extends SlashCommand:
   def data = Commands.slash(name, "🟩 TOOLS: get the amount of members in this guild")
 
   def execute(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
-    if !event.isFromGuild then
-      val embed = EmbedBuilder()
-        .setColor(Color.RED)
-        .setDescription("This command can only be used in a server I'm in :no_entry:")
-        .build()
-      event.replyEmbeds(embed).queue()
-      return
+    if !require_guild(event) then return
 
     val guild = event.getGuild
     guild.loadMembers().onSuccess { members =>
