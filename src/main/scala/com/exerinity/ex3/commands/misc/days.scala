@@ -3,6 +3,7 @@ package com.exerinity.ex3.commands.misc
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
 import com.exerinity.ex3.corpus.ExerinityCorpus
+import com.exerinity.ex3.corpus.ReplyCorpus.deny
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
 import net.dv8tion.jda.api.interactions.commands.OptionType
@@ -47,8 +48,7 @@ object DaysCommand extends SlashCommand:
       catch case _: Exception => null
 
     if target == null || target.getDayOfMonth != day || target.getMonthValue != month then
-      val embed = EmbedBuilder().setColor(java.awt.Color.RED).setDescription("Invalid date").build()
-      event.replyEmbeds(embed).queue()
+      deny(event, "Invalid date")
       return
 
     if target == today then
