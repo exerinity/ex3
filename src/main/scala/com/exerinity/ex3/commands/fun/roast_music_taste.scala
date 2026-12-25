@@ -2,18 +2,16 @@ package com.exerinity.ex3.commands.`fun`
 
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
-import com.exerinity.ex3.corpus.EmbedCorpus.red
-import com.exerinity.ex3.corpus.ExerinityCorpus
-import com.exerinity.ex3.services.{CloudflareAi, HttpJson}
+import com.exerinity.ex3.corpus.{ExerinityCorpus, LinkCorpus}
+import com.exerinity.ex3.corpus.GuardCorpus.{with_cloudflare, with_key}
+import com.exerinity.ex3.corpus.ReplyCorpus.fail
+import com.exerinity.ex3.services.{CloudflareAi, HttpJson, UrlCodec}
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
 import net.dv8tion.jda.api.interactions.commands.OptionType
 import net.dv8tion.jda.api.interactions.commands.build.{Commands, OptionData}
 import net.dv8tion.jda.api.utils.data.{DataArray, DataObject}
 
-import java.awt.Color
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -47,34 +45,30 @@ object RoastMusicTasteCommand extends SlashCommand:
 
   def execute(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
     val user = event.getOption("user").getAsString
-    (ctx.config.cloudflareApiKey, ctx.config.cloudflareAccountId, ctx.config.lastfmApiKey) match
-      case (None, _, _) | (_, None, _) =>
-        event.replyEmbeds(red("Cloudflare credentials are not configured :x:")).queue()
-      case (_, _, None) =>
-        event.replyEmbeds(red("Last.fm API key is not configured :x:")).queue()
-      case (Some(apiKey), Some(accountId), Some(lfmKey)) =>
+    with_cloudflare(event, ctx) { (apiKey, accountId) =>
+      with_key(event, ctx.config.lastfmApiKey, "Last.fm API key") { lfmKey =>
         event.reply("Fetching data...").queue(
-          _ =>
-            val hook = event.getHook
-            Thread.startVirtualThread(() => runRoast(hook, user, apiKey, accountId, lfmKey))
-          ,
+          _ => Thread.startVirtualThread(() => runRoast(event, user, apiKey, accountId, lfmKey)),
           _.printStackTrace()
         )
+      }
+    }
 
   private def runRoast(
-      hook: net.dv8tion.jda.api.interactions.InteractionHook,
+      event: SlashCommandInteractionEvent,
       user: String,
       apiKey: String,
       accountId: String,
       lfmKey: String
   ): Unit =
+    val hook = event.getHook
     try
-      val enc = URLEncoder.encode(user, StandardCharsets.UTF_8)
+      val enc = UrlCodec.encode(user)
       val info = lfmGet(s"method=user.getInfo&user=$enc&api_key=$lfmKey&format=json")
-      if info == null || !info.isNull("error") then notFound(hook, user)
+      if info == null || !info.isNull("error") then notFound(event, user)
       else
         val usr = info.getObject("user")
-        if usr == null then notFound(hook, user)
+        if usr == null then notFound(event, user)
         else
           val prompt = trimPrompt(buildLfmPrompt(usr, enc, lfmKey))
           hook.editOriginal("Rendering...").complete()
@@ -94,7 +88,7 @@ object RoastMusicTasteCommand extends SlashCommand:
                 .build()
               hook.editOriginalEmbeds(embed).queue()
     catch
-      case _: Throwable => notFound(hook, user)
+      case _: Throwable => notFound(event, user)
 
   private def buildLfmPrompt(usr: DataObject, enc: String, lfmKey: String): String =
     val sections = scala.collection.mutable.ArrayBuffer[String]()
@@ -186,7 +180,7 @@ object RoastMusicTasteCommand extends SlashCommand:
         .get(
           s"https://www.last.fm/user/$enc/obsessions",
           timeoutSeconds = 30L,
-          headers = Map("User-Agent" -> "ex3-discord-bot")
+          headers = Map("User-Agent" -> LinkCorpus.UserAgent)
         )
         .body()
       val nameRe = """class="chartlist-name"[^>]*>[\s\S]*?<a[^>]*>([^<]+)</a>""".r
@@ -213,7 +207,5 @@ object RoastMusicTasteCommand extends SlashCommand:
     if text.length <= maxPromptChars then text
     else text.take(maxPromptChars) + "\n...(truncated)"
 
-  private def notFound(hook: net.dv8tion.jda.api.interactions.InteractionHook, user: String): Unit =
-    hook
-      .editOriginalEmbeds(EmbedBuilder().setColor(Color.RED).setDescription(s"Could not find the user **$user** :x:").build())
-      .queue()
+  private def notFound(event: SlashCommandInteractionEvent, user: String): Unit =
+    fail(event, s"Could not find the user **$user** :x:")
