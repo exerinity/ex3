@@ -2,9 +2,10 @@ package com.exerinity.ex3.commands.media
 
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
-import com.exerinity.ex3.corpus.EmbedCorpus.red
 import com.exerinity.ex3.corpus.ExerinityCorpus
-import com.exerinity.ex3.services.{ComponentSessions, HttpJson}
+import com.exerinity.ex3.corpus.GuardCorpus.{require_guild, with_key}
+import com.exerinity.ex3.corpus.ReplyCorpus.{defer, no_results}
+import com.exerinity.ex3.services.{ComponentSessions, HttpJson, UrlCodec}
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
 import net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent
@@ -12,8 +13,6 @@ import net.dv8tion.jda.api.interactions.commands.OptionType
 import net.dv8tion.jda.api.interactions.commands.build.{Commands, OptionData}
 import net.dv8tion.jda.api.interactions.components.buttons.Button
 import net.dv8tion.jda.api.interactions.components.ActionRow
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
 
 object NewsCommand extends SlashCommand:
 
@@ -28,30 +27,17 @@ object NewsCommand extends SlashCommand:
       .addOptions(OptionData(OptionType.STRING, "query", "query to search", true))
 
   def execute(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
-    if !event.isFromGuild then
-      event
-        .replyEmbeds(red("This command can only be used in a server I'm in :no_entry:"))
-        .queue()
-      return
-    ctx.config.newsApiKey match
-      case None =>
-        event.replyEmbeds(red("News API key is not configured :x:")).queue()
-      case Some(apiKey) =>
-        val query = event.getOption("query").getAsString
-        val enc = URLEncoder.encode(query, StandardCharsets.UTF_8)
-        event.deferReply().queue(
-          _ =>
-            try search(event, enc, apiKey)
-            catch case _: Throwable => event.getHook.editOriginalEmbeds(red("Failed to search news :no_entry:")).queue()
-          ,
-          _.printStackTrace()
-        )
+    if !require_guild(event) then return
+    with_key(event, ctx.config.newsApiKey, "News API key") { apiKey =>
+      val enc = UrlCodec.encode(event.getOption("query").getAsString)
+      defer(event, ctx, "Failed to search news :no_entry:")(search(event, enc, apiKey))
+    }
 
   private def search(event: SlashCommandInteractionEvent, enc: String, apiKey: String): Unit =
     val arr = net.dv8tion.jda.api.utils.data.DataObject
       .fromJson(HttpJson.get(s"https://newsapi.org/v2/everything?q=$enc&apiKey=$apiKey").body())
       .getArray("articles")
-    if arr == null || arr.isEmpty then event.getHook.editOriginalEmbeds(red("No results :no_entry:")).queue()
+    if arr == null || arr.isEmpty then no_results(event)
     else
       val articles = (0 until arr.length()).map { i =>
         val a = arr.getObject(i)
@@ -70,14 +56,14 @@ object NewsCommand extends SlashCommand:
         Button.primary("next", "Next")
       )
       event.getHook.editOriginalEmbeds(embed).setComponents(row).queue { message =>
-        ComponentSessions.putNews(
+        ComponentSessions.news.put(
           message.getIdLong,
           ComponentSessions.NewsSession(event.getUser.getIdLong, articles, 0)
         )
       }
 
   def onPageButton(event: ButtonInteractionEvent): Unit =
-    val session = ComponentSessions.claim(event, ComponentSessions.getNews(event.getMessageIdLong))
+    val session = ComponentSessions.news.claim(event)
     if session == null then return
     if event.getComponentId == "previous" then
       session.current -= 1
