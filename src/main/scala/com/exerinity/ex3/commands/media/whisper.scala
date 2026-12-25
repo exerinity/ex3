@@ -2,8 +2,9 @@ package com.exerinity.ex3.commands.media
 
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
-import com.exerinity.ex3.corpus.EmbedCorpus.red
 import com.exerinity.ex3.corpus.ExerinityCorpus
+import com.exerinity.ex3.corpus.GuardCorpus.with_cloudflare
+import com.exerinity.ex3.corpus.ReplyCorpus.{defer, deny}
 import com.exerinity.ex3.services.HttpJson
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
@@ -92,59 +93,54 @@ object WhisperCommand extends SlashCommand:
       )
 
   def execute(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
-    (ctx.config.cloudflareApiKey, ctx.config.cloudflareAccountId) match
-      case (None, _) | (_, None) =>
-        event.replyEmbeds(red("Cloudflare credentials are not configured :x:")).queue()
-      case (Some(apiKey), Some(accountId)) =>
-        val file = event.getOption("audio").getAsAttachment
-        val contentType = Option(file.getContentType).getOrElse("")
-        if !acceptedTypes.contains(contentType) then
-          event.replyEmbeds(red("Accepted file types are: mp3, ogg, aac, m4a, wav, flac, mp4, mov, 3gp :no_entry:")).queue()
-        else if file.getSize > maxFileSize then
-          event.replyEmbeds(red("File size exceeds 7MB limit :no_entry:")).queue()
-        else
-          event.deferReply().queue(
-            _ =>
-              try
-                val start = System.currentTimeMillis()
-                event.getHook
-                  .editOriginalEmbeds(EmbedBuilder().setColor(Color.YELLOW).setDescription("Transcribing...").build())
-                  .queue()
-                val audioBytes = HttpJson.getBytes(file.getUrl).body()
-                val body = buildBody(event, audioBytes)
-                val url =
-                  s"https://api.cloudflare.com/client/v4/accounts/$accountId/ai/run/@cf/openai/whisper-large-v3-turbo"
-                val resp = HttpJson.postJsonWithResponse(
-                  url,
-                  body.toString,
-                  headers = Map("Authorization" -> s"Bearer $apiKey")
-                )
-                val elapsed = System.currentTimeMillis() - start
-                if resp.statusCode() >= 300 then throw new RuntimeException("whisper")
-                val data = DataObject.fromJson(resp.body())
-                val text = data.getObject("result").getString("text", "").trim
-                if text.isEmpty then throw new RuntimeException("empty")
-                if text.length > maxDisplay then
-                  val upload = FileUpload.fromData(text.getBytes("UTF-8"), "transcription.txt")
-                  event.getHook
-                    .editOriginal(
-                      s"To avoid cluttering this channel, here is the transcription in a text file:\n-# took $elapsed ms"
-                    )
-                    .setFiles(upload)
-                    .queue()
-                else
-                  val embed = EmbedBuilder()
-                    .setColor(ExerinityCorpus.Accent)
-                    .setDescription(text)
-                    .setFooter(s"took $elapsed ms")
-                    .build()
-                  event.getHook.editOriginalEmbeds(embed).queue()
-              catch
-                case _: Throwable =>
-                  event.getHook.editOriginalEmbeds(red("Transcription failed :no_entry:")).queue()
-            ,
-            _.printStackTrace()
-          )
+    with_cloudflare(event, ctx) { (apiKey, accountId) =>
+      val file = event.getOption("audio").getAsAttachment
+      val contentType = Option(file.getContentType).getOrElse("")
+      if !acceptedTypes.contains(contentType) then
+        deny(event, "Accepted file types are: mp3, ogg, aac, m4a, wav, flac, mp4, mov, 3gp :no_entry:")
+      else if file.getSize > maxFileSize then deny(event, "File size exceeds 7MB limit :no_entry:")
+      else defer(event, ctx, "Transcription failed :no_entry:")(transcribe(event, file.getUrl, apiKey, accountId))
+    }
+
+  private def transcribe(
+      event: SlashCommandInteractionEvent,
+      fileUrl: String,
+      apiKey: String,
+      accountId: String
+  ): Unit =
+    val start = System.currentTimeMillis()
+    event.getHook
+      .editOriginalEmbeds(EmbedBuilder().setColor(Color.YELLOW).setDescription("Transcribing...").build())
+      .queue()
+    val audioBytes = HttpJson.getBytes(fileUrl).body()
+    val body = buildBody(event, audioBytes)
+    val url =
+      s"https://api.cloudflare.com/client/v4/accounts/$accountId/ai/run/@cf/openai/whisper-large-v3-turbo"
+    val resp = HttpJson.postJsonWithResponse(
+      url,
+      body.toString,
+      headers = Map("Authorization" -> s"Bearer $apiKey")
+    )
+    val elapsed = System.currentTimeMillis() - start
+    if resp.statusCode() >= 300 then throw new RuntimeException("whisper")
+    val data = DataObject.fromJson(resp.body())
+    val text = data.getObject("result").getString("text", "").trim
+    if text.isEmpty then throw new RuntimeException("empty")
+    if text.length > maxDisplay then
+      val upload = FileUpload.fromData(text.getBytes("UTF-8"), "transcription.txt")
+      event.getHook
+        .editOriginal(
+          s"To avoid cluttering this channel, here is the transcription in a text file:\n-# took $elapsed ms"
+        )
+        .setFiles(upload)
+        .queue()
+    else
+      val embed = EmbedBuilder()
+        .setColor(ExerinityCorpus.Accent)
+        .setDescription(text)
+        .setFooter(s"took $elapsed ms")
+        .build()
+      event.getHook.editOriginalEmbeds(embed).queue()
 
   private def buildBody(event: SlashCommandInteractionEvent, audio: Array[Byte]): DataObject =
     val body = DataObject.empty().put("audio", Base64.getEncoder.encodeToString(audio))
