@@ -3,7 +3,9 @@ package com.exerinity.ex3.commands.media
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
 import com.exerinity.ex3.corpus.ExerinityCorpus
-import com.exerinity.ex3.services.{ComponentSessions, HttpJson}
+import com.exerinity.ex3.corpus.GuardCorpus.{require_guild, with_key}
+import com.exerinity.ex3.corpus.ReplyCorpus.{defer, no_results}
+import com.exerinity.ex3.services.{ComponentSessions, HttpJson, UrlCodec}
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
 import net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent
@@ -11,9 +13,6 @@ import net.dv8tion.jda.api.interactions.commands.OptionType
 import net.dv8tion.jda.api.interactions.commands.build.{Commands, OptionData}
 import net.dv8tion.jda.api.interactions.components.buttons.Button
 import net.dv8tion.jda.api.interactions.components.ActionRow
-import java.awt.Color
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
 
 object UnsplashCommand extends SlashCommand:
 
@@ -25,34 +24,13 @@ object UnsplashCommand extends SlashCommand:
       .addOptions(OptionData(OptionType.STRING, "query", "the query to search for", true))
 
   def execute(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
-    if !event.isFromGuild then
-      event
-        .reply(":x: This command doesn't yet work outside of servers I'm in")
-        .setEphemeral(true)
-        .queue()
-      return
-    ctx.config.unsplashClientId match
-      case None =>
-        event
-          .replyEmbeds(
-            EmbedBuilder()
-              .setColor(Color.RED)
-              .setDescription("Unsplash client ID is not configured :x:")
-              .build()
-          )
-          .queue()
-      case Some(clientId) =>
-        event.deferReply().queue(
-          _ =>
-            try search(event, clientId)
-            catch case _: Throwable => event.getHook.editOriginal("An error occurred while fetching").queue()
-          ,
-          _.printStackTrace()
-        )
+    if !require_guild(event) then return
+    with_key(event, ctx.config.unsplashClientId, "Unsplash client ID") { clientId =>
+      defer(event, ctx, "An error occurred while fetching :no_entry:")(search(event, clientId))
+    }
 
   private def search(event: SlashCommandInteractionEvent, clientId: String): Unit =
-    val query = event.getOption("query").getAsString
-    val enc = URLEncoder.encode(query, StandardCharsets.UTF_8)
+    val enc = UrlCodec.encode(event.getOption("query").getAsString)
     val results =
       net.dv8tion.jda.api.utils.data.DataObject
         .fromJson(
@@ -63,8 +41,7 @@ object UnsplashCommand extends SlashCommand:
             .body()
         )
         .getArray("results")
-    if results == null || results.isEmpty then
-      event.getHook.editOriginal("No content found").queue()
+    if results == null || results.isEmpty then no_results(event)
     else
       val images = (0 until results.length()).map { i =>
         val img = results.getObject(i)
@@ -82,14 +59,14 @@ object UnsplashCommand extends SlashCommand:
         Button.primary("unsplash_next", "Next")
       )
       event.getHook.editOriginalEmbeds(buildEmbed(images, 0)).setComponents(row).queue { message =>
-        ComponentSessions.putUnsplash(
+        ComponentSessions.unsplash.put(
           message.getIdLong,
           ComponentSessions.UnsplashSession(event.getUser.getIdLong, images, 0)
         )
       }
 
   def onPageButton(event: ButtonInteractionEvent): Unit =
-    val session = ComponentSessions.claim(event, ComponentSessions.getUnsplash(event.getMessageIdLong))
+    val session = ComponentSessions.unsplash.claim(event)
     if session == null then return
     if event.getComponentId == "unsplash_previous" then
       session.current -= 1
@@ -102,7 +79,7 @@ object UnsplashCommand extends SlashCommand:
   private def buildEmbed(images: Seq[ComponentSessions.UnsplashImage], index: Int) =
     val image = images(index)
     EmbedBuilder()
-      .setColor(new Color(0x4a, 0x29, 0xc2))
+      .setColor(ExerinityCorpus.Accent)
       .setTitle(image.title)
       .setImage(image.imageUrl)
       .setAuthor(image.authorName, image.authorUrl, image.authorIcon)
