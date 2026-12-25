@@ -16,17 +16,20 @@ object UptimeCommand extends SlashCommand:
 
   def execute(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
     val botMs = ctx.botUptimeMs
-    val sysSeconds = BotStats.systemUptimeMs.map(_ / 1000).getOrElse(0L)
-    val load = BotStats.loadAverages()
+    val processMs = System.currentTimeMillis() - ctx.processStartedAtMs
+    val sysSeconds = BotStats.systemUptimeMs.orElse(0L) / 1000
+    val load = String.join(" ", BotStats.loadAverages())
 
     val footer =
-      s"Load average: ${load.mkString(" ")}\n" +
-        "Bot uptime = How long since the bot process was restarted\n" +
+      s"Load average: $load\n" +
+        "Bot uptime = How long since the bot connected to Discord\n" +
+        "Process uptime = How long since the bot process was restarted\n" +
         "System uptime = How long the computer running this bot has been on for"
 
     val embed = EmbedBuilder()
       .setColor(ExerinityCorpus.Accent)
       .addField("Bot uptime", formatDurationMs(botMs), false)
+      .addField("Process uptime", formatDurationMs(processMs), false)
       .addField("System uptime", formatDurationSeconds(sysSeconds), false)
       .setFooter(footer, null)
       .build()
