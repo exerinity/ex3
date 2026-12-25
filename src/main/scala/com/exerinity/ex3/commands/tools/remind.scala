@@ -2,7 +2,10 @@ package com.exerinity.ex3.commands.tools
 
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
+import com.exerinity.ex3.corpus.EmbedCorpus.red
 import com.exerinity.ex3.corpus.ExerinityCorpus
+import com.exerinity.ex3.corpus.GuardCorpus.require_guild_or_invite
+import com.exerinity.ex3.corpus.ReplyCorpus.{defer_edit, deny}
 import com.exerinity.ex3.services.{ComponentSessions, DurationMs}
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
@@ -20,8 +23,7 @@ import java.util.concurrent.TimeUnit
 object RemindCommand extends SlashCommand:
 
   private val scheduler = Executors.newSingleThreadScheduledExecutor()
-  private val inviteUrl =
-    "https://discord.com/oauth2/authorize?client_id=757780137449226272"
+  private val InvalidTime = "Invalid time format, use something like `10s`, `5m`, `2h`, or `1d`."
 
   def name: String = "remind"
 
@@ -34,36 +36,14 @@ object RemindCommand extends SlashCommand:
       )
 
   def execute(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
-    if !event.isFromGuild then
-      event
-        .reply(
-          s":x: This command can only be used in a server that I'm in. [Invite me?]($inviteUrl)"
-        )
-        .queue()
-      return
+    if !require_guild_or_invite(event) then return
     val timeInput = event.getOption("time").getAsString
     val reminderMsg = event.getOption("message").getAsString
     DurationMs.parse(timeInput) match
       case None =>
-        event
-          .replyEmbeds(
-            EmbedBuilder()
-              .setColor(Color.RED)
-              .setDescription("Invalid time format, use something like `10s`, `5m`, `2h`, or `1d`.")
-              .build()
-          )
-          .queue()
+        deny(event, InvalidTime)
       case Some(delay) if delay < 1000 || delay > 31L * 24 * 60 * 60 * 1000 =>
-        event
-          .replyEmbeds(
-            EmbedBuilder()
-              .setColor(Color.RED)
-              .setDescription(
-                "Invalid time format, use something like `10s`, `5m`, `2h`, or `1d`."
-              )
-              .build()
-          )
-          .queue()
+        deny(event, InvalidTime)
       case Some(delay) if delay < 15000 || delay > 604800000L =>
         event
           .replyEmbeds(
@@ -92,7 +72,7 @@ object RemindCommand extends SlashCommand:
                   s"https://discord.com/channels/${event.getGuild.getId}/${event.getChannel.getId}/${message.getId}"
                 )
               else None
-            ComponentSessions.putRemind(
+            ComponentSessions.remind.put(
               message.getIdLong,
               ComponentSessions.RemindSession(
                 event.getUser.getIdLong,
@@ -109,52 +89,31 @@ object RemindCommand extends SlashCommand:
         }
 
   def onButton(event: ButtonInteractionEvent, ctx: Corpus): Unit =
-    val msgId = event.getMessageIdLong
-    val session = ComponentSessions.claim(event, ComponentSessions.getRemind(msgId))
+    val session = ComponentSessions.remind.claim(event)
     if session == null then return
-    ComponentSessions.removeRemind(msgId)
+    ComponentSessions.remind.remove(event.getMessageIdLong)
     val here = event.getComponentId == "remind_here"
-    event.deferEdit().queue(
-      _ =>
-        if here then
-          session.hook
-            .editOriginalEmbeds(
-              EmbedBuilder()
-                .setColor(ExerinityCorpus.Accent)
-                .setDescription(
-                  s"Noted, I will remind you **here** in **${session.timeInput}** about:\n> ${session.reminderMsg}"
-                )
-                .build()
-            )
-            .setComponents()
-            .queue()
-          scheduleReminder(ctx, session, here)
-        else
-          event.getUser.openPrivateChannel().queue(
-            _ =>
-              session.hook
-                .editOriginalEmbeds(
-                  EmbedBuilder()
-                    .setColor(ExerinityCorpus.Accent)
-                    .setDescription(
-                      s"Noted, I will **DM you** in **${session.timeInput}** about:\n> ${session.reminderMsg}"
-                    )
-                    .build()
-                )
-                .setComponents()
-                .queue()
-              scheduleReminder(ctx, session, here = false),
-            _ =>
-              session.hook
-                .editOriginalEmbeds(
-                  EmbedBuilder().setColor(Color.RED).setDescription("I cannot DM you!").build()
-                )
-                .setComponents()
-                .queue()
-          )
-      ,
-      _.printStackTrace()
-    )
+    defer_edit(event, ctx) {
+      if here then confirm(ctx, session, here)
+      else
+        event.getUser.openPrivateChannel().queue(
+          _ => confirm(ctx, session, here),
+          _ => session.hook.editOriginalEmbeds(red("I cannot DM you!")).setComponents().queue()
+        )
+    }
+
+  private def confirm(ctx: Corpus, session: ComponentSessions.RemindSession, here: Boolean): Unit =
+    val place = if here then "remind you **here**" else "**DM you**"
+    session.hook
+      .editOriginalEmbeds(
+        EmbedBuilder()
+          .setColor(ExerinityCorpus.Accent)
+          .setDescription(s"Noted, I will $place in **${session.timeInput}** about:\n> ${session.reminderMsg}")
+          .build()
+      )
+      .setComponents()
+      .queue()
+    scheduleReminder(ctx, session, here)
 
   private def scheduleReminder(ctx: Corpus, session: ComponentSessions.RemindSession, here: Boolean): Unit =
     val task: Runnable = () =>
