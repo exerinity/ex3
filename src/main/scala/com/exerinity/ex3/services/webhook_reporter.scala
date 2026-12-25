@@ -12,7 +12,7 @@ final class WebhookReporter(config: BotConfig):
   private val client = HttpClient.newHttpClient()
 
   def report(title: String, body: String): Unit =
-    config.errorWebhookUrl.foreach { url =>
+    config.errorWebhookUrl.ifPresent { url =>
       val header = title.take(200)
       val clipped = body.take(2000 - header.length - 12)
       val payload = DataObject.empty().put("content", s"$header\n```\n$clipped\n```").toString
