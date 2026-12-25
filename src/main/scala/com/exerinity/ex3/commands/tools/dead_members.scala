@@ -3,6 +3,9 @@ package com.exerinity.ex3.commands.tools
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
 import com.exerinity.ex3.corpus.ExerinityCorpus
+import com.exerinity.ex3.corpus.GuardCorpus.require_guild
+import com.exerinity.ex3.corpus.OptionCorpus.flag
+import com.exerinity.ex3.corpus.ReplyCorpus.{deny, fail}
 import com.exerinity.ex3.services.DurationMs
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.entities.channel.middleman.MessageChannel
@@ -31,19 +34,11 @@ object DeadMembersCommand extends SlashCommand:
       )
 
   def execute(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
-    if !event.isFromGuild then
-      event
-        .replyEmbeds(
-          EmbedBuilder().setColor(Color.RED).setDescription("This command can only be used in a server I'm in :no_entry:").build()
-        )
-        .setEphemeral(true)
-        .queue()
-      return
+    if !require_guild(event) then return
     val periodStr = event.getOption("period").getAsString
-    val scanAll = Option(event.getOption("all-channels")).exists(_.getAsBoolean)
+    val scanAll = flag(event, "all-channels")
     DurationMs.parse(periodStr) match
-      case None =>
-        event.replyEmbeds(EmbedBuilder().setColor(Color.RED).setDescription("Invalid date").build()).queue()
+      case None => deny(event, "Invalid date")
       case Some(periodMs) =>
         val guild = event.getGuild
         if guild.getMemberCount > 5000 then
@@ -135,7 +130,4 @@ object DeadMembersCommand extends SlashCommand:
           .build()
         event.getHook.editOriginalEmbeds(embed).queue()
     catch
-      case _: Throwable =>
-        event.getHook
-          .editOriginalEmbeds(EmbedBuilder().setColor(Color.RED).setDescription("Messages failed to load").build())
-          .queue()
+      case _: Throwable => fail(event, "Messages failed to load")
