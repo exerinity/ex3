@@ -35,13 +35,9 @@ final class ContextMenuInteractionListener(
           CommandDispatch.recordSuccess(ctx)
         catch
           case error: Throwable =>
-            val label =
-              event match
-                case e: MessageContextInteractionEvent => InteractionCorpus.guildLabel(e)
-                case e: UserContextInteractionEvent    => InteractionCorpus.guildLabel(e)
             CommandDispatch.onCommandFailure(
               event,
               reporter,
-              s"Error executing context menu \"$name\" by ${event.getUser.getName} (${event.getUser.getId}) in $label",
+              s"Error executing context menu \"$name\" by ${event.getUser.getName} (${event.getUser.getId}) in ${InteractionCorpus.guildLabel(event)}",
               error
             )
