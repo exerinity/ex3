@@ -2,9 +2,10 @@ package com.exerinity.ex3.commands.`fun`
 
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
-import com.exerinity.ex3.corpus.EmbedCorpus.red
 import com.exerinity.ex3.corpus.ExerinityCorpus
-import com.exerinity.ex3.services.HttpJson
+import com.exerinity.ex3.corpus.OptionCorpus.flag
+import com.exerinity.ex3.corpus.ReplyCorpus.{defer, no_results}
+import com.exerinity.ex3.services.{HttpJson, UrlCodec}
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
 import net.dv8tion.jda.api.interactions.commands.OptionType
@@ -12,9 +13,6 @@ import net.dv8tion.jda.api.interactions.commands.build.{Commands, OptionData}
 import net.dv8tion.jda.api.interactions.components.buttons.Button
 import net.dv8tion.jda.api.interactions.components.ActionRow
 import net.dv8tion.jda.api.utils.data.DataObject
-
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
 
 object UrbanCommand extends SlashCommand:
 
@@ -30,38 +28,29 @@ object UrbanCommand extends SlashCommand:
 
   def execute(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
     val query = event.getOption("word").getAsString
-    val eph = Option(event.getOption("ephemeral")).exists(_.getAsBoolean)
-    val enc = URLEncoder.encode(query, StandardCharsets.UTF_8)
-    event.deferReply(eph).queue(
-      _ =>
-        try
-          val data = DataObject.fromJson(HttpJson.get(s"https://api.urbandictionary.com/v0/define?term=$enc").body())
-          val list = data.getArray("list")
-          if list == null || list.isEmpty then
-            event.getHook.editOriginalEmbeds(red("No results found")).queue()
-          else
-            val entry = list.getObject(0)
-            val embed = EmbedBuilder()
-              .setColor(ExerinityCorpus.Accent)
-              .setTitle(entry.getString("word", query))
-              .setDescription(linkify(entry.getString("definition", "No definition available"), 2048))
-              .setFooter(
-                s"👍 ${entry.getInt("thumbs_up", 0)} | 👎 ${entry.getInt("thumbs_down", 0)} | Author: ${entry.getString("author", "Unknown")}"
-              )
-            val example = entry.getString("example", "")
-            if example.nonEmpty then embed.addField("Example", linkify(example, 1024), false)
-            val permalink = entry.getString("permalink", "")
-            val components =
-              if permalink.nonEmpty then
-                Seq(ActionRow.of(Button.link(permalink, "View")))
-              else Seq.empty
-            event.getHook.editOriginalEmbeds(embed.build()).setComponents(components*).queue()
-        catch
-          case _: Throwable =>
-            event.getHook.editOriginalEmbeds(red("Failed to search")).queue()
-      ,
-      _.printStackTrace()
-    )
+    val enc = UrlCodec.encode(query)
+    defer(event, ctx, "Failed to search", flag(event, "ephemeral")) {
+      val data = DataObject.fromJson(HttpJson.get(s"https://api.urbandictionary.com/v0/define?term=$enc").body())
+      val list = data.getArray("list")
+      if list == null || list.isEmpty then no_results(event)
+      else
+        val entry = list.getObject(0)
+        val embed = EmbedBuilder()
+          .setColor(ExerinityCorpus.Accent)
+          .setTitle(entry.getString("word", query))
+          .setDescription(linkify(entry.getString("definition", "No definition available"), 2048))
+          .setFooter(
+            s"👍 ${entry.getInt("thumbs_up", 0)} | 👎 ${entry.getInt("thumbs_down", 0)} | Author: ${entry.getString("author", "Unknown")}"
+          )
+        val example = entry.getString("example", "")
+        if example.nonEmpty then embed.addField("Example", linkify(example, 1024), false)
+        val permalink = entry.getString("permalink", "")
+        val components =
+          if permalink.nonEmpty then
+            Seq(ActionRow.of(Button.link(permalink, "View")))
+          else Seq.empty
+        event.getHook.editOriginalEmbeds(embed.build()).setComponents(components*).queue()
+    }
 
   private def linkify(text: String, maxLen: Int): String =
     val base = "https://www.urbandictionary.com/define.php?term="
@@ -73,7 +62,7 @@ object UrbanCommand extends SlashCommand:
         val close = text.indexOf(']', i + 1)
         if close != -1 then
           val term = text.substring(i + 1, close)
-          val url = base + URLEncoder.encode(term.replace("\n", " ").trim, StandardCharsets.UTF_8).replace("%20", "+")
+          val url = base + UrlCodec.encode(term.replace("\n", " ").trim)
           val link = s"[$term]($url)"
           if out.length + link.length <= maxLen then
             out += link
