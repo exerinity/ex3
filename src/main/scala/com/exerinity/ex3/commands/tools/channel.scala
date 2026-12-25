@@ -2,8 +2,9 @@ package com.exerinity.ex3.commands.tools
 
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
-import com.exerinity.ex3.corpus.EmbedCorpus.red
 import com.exerinity.ex3.corpus.ExerinityCorpus
+import com.exerinity.ex3.corpus.GuardCorpus.require_guild
+import com.exerinity.ex3.corpus.ReplyCorpus.deny
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
@@ -22,12 +23,7 @@ object ChannelCommand extends SlashCommand:
       .addOptions(OptionData(OptionType.CHANNEL, "channel", "the channel to get info on", false))
 
   def execute(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
-    if !event.isFromGuild then
-      event
-        .replyEmbeds(red("This command can only be used in a server I am in :no_entry:"))
-        .setEphemeral(true)
-        .queue()
-      return
+    if !require_guild(event) then return
     val ch =
       Option(event.getOption("channel"))
         .map(_.getAsChannel)
@@ -62,4 +58,4 @@ object ChannelCommand extends SlashCommand:
           embed.addField("Slowmode", label, false)
         event.replyEmbeds(embed.build()).queue()
       case _ =>
-        event.replyEmbeds(red("Channel not found :no_entry:")).queue()
+        deny(event, "Channel not found :no_entry:")
