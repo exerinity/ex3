@@ -4,6 +4,7 @@ import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
 import com.exerinity.ex3.corpus.EmbedCorpus.red
 import com.exerinity.ex3.corpus.ExerinityCorpus
+import com.exerinity.ex3.services.Json
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.events.interaction.command.{
   CommandAutoCompleteInteractionEvent,
@@ -131,8 +132,4 @@ object BeamngCommand extends SlashCommand:
             event.replyEmbeds(embed.build()).queue()
 
   private def fieldText(vehicle: DataObject, key: String): String =
-    if !vehicle.isNull(key) then
-      val arr = vehicle.getArray(key)
-      if arr != null then (0 until arr.length()).map(arr.getString).mkString(", ")
-      else vehicle.getString(key, "")
-    else ""
+    Json.opt_array(vehicle, key).map(Json.strings(_).mkString(", ")).getOrElse(vehicle.getString(key, ""))
