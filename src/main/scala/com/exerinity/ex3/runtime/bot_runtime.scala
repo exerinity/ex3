@@ -28,7 +28,7 @@ object BotRuntime:
       .setCallbackPool(Executors.newVirtualThreadPerTaskExecutor(), true)
       .build()
 
-    val ctx = Corpus(jda, config, execCounter, startedAtMs)
+    val ctx = Corpus(jda, config, execCounter, startedAtMs, reporter)
     jda.addEventListener(
       ReadyListener(ctx, startedAtMs),
       GuildListener(ctx),
