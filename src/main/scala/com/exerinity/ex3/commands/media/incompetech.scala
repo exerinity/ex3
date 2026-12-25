@@ -3,16 +3,13 @@ package com.exerinity.ex3.commands.media
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
 import com.exerinity.ex3.corpus.ExerinityCorpus
-import com.exerinity.ex3.services.HttpJson
+import com.exerinity.ex3.corpus.ReplyCorpus.{defer, fail}
+import com.exerinity.ex3.services.{HttpJson, TimedCache, UrlCodec}
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
 import net.dv8tion.jda.api.interactions.commands.OptionType
 import net.dv8tion.jda.api.interactions.commands.build.{Commands, OptionData}
 import net.dv8tion.jda.api.utils.data.DataArray
-
-import java.awt.Color
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
 
 object IncompetechCommand extends SlashCommand:
 
@@ -24,42 +21,26 @@ object IncompetechCommand extends SlashCommand:
       .addOptions(OptionData(OptionType.STRING, "song", "the title of the song", true))
 
   private val cacheLifetimeMs = 6 * 60 * 60 * 1000L
-  @volatile private var cachedPieces: Option[(DataArray, Long)] = None
+  private val cachedPieces = TimedCache[DataArray]()
 
-  private def pieces(): DataArray =
-    cachedPieces.filter((_, at) => System.currentTimeMillis() - at < cacheLifetimeMs) match
-      case Some((arr, _)) => arr
-      case None =>
-        val arr = DataArray.fromJson(HttpJson.get("https://incompetech.com/music/royalty-free/pieces.json").body())
-        cachedPieces = Some((arr, System.currentTimeMillis()))
-        arr
+  private def pieces(): Option[DataArray] =
+    cachedPieces.get_or_load {
+      val arr = DataArray.fromJson(HttpJson.get("https://incompetech.com/music/royalty-free/pieces.json").body())
+      Some((arr, cacheLifetimeMs))
+    }
 
   def execute(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
-    event.deferReply().queue(
-      _ =>
-        try run(event)
-        catch
-          case _: Throwable =>
-            event.getHook
-              .editOriginalEmbeds(EmbedBuilder().setColor(Color.RED).setDescription("Failed to search songs :no_entry:").build())
-              .queue()
-      ,
-      _.printStackTrace()
-    )
+    defer(event, ctx, "Failed to search songs :no_entry:")(run(event))
 
   private def run(event: SlashCommandInteractionEvent): Unit =
     val song = event.getOption("song").getAsString
-    val arr = pieces()
-    val matchItem = (0 until arr.length()).view
-      .map(i => arr.getObject(i))
-      .find(o => o.getString("title", "").equalsIgnoreCase(song))
+    val matchItem = pieces().flatMap { arr =>
+      (0 until arr.length()).view
+        .map(i => arr.getObject(i))
+        .find(o => o.getString("title", "").equalsIgnoreCase(song))
+    }
     matchItem match
-      case None =>
-        event.getHook
-          .editOriginalEmbeds(
-            EmbedBuilder().setColor(Color.RED).setDescription(s"Could not find the song **$song** :x:").build()
-          )
-          .queue()
+      case None => fail(event, s"Could not find the song **$song** :x:")
       case Some(res) =>
         val embed = EmbedBuilder()
           .setColor(ExerinityCorpus.Accent)
@@ -68,7 +49,7 @@ object IncompetechCommand extends SlashCommand:
         val filename = res.getString("filename", "")
         embed.addField(
           "Play",
-          s"[Click here](https://incompetech.com/music/royalty-free/mp3-royaltyfree/${URLEncoder.encode(filename, StandardCharsets.UTF_8)})",
+          s"[Click here](https://incompetech.com/music/royalty-free/mp3-royaltyfree/${UrlCodec.encode(filename)})",
           false
         )
         addIf(embed, "Instruments", res.getString("instruments", ""))
