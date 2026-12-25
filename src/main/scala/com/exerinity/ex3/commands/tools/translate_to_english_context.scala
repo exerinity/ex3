@@ -2,6 +2,7 @@ package com.exerinity.ex3.commands.tools
 
 import com.exerinity.ex3.commands.ContextMenuCommand
 import com.exerinity.ex3.corpus.Corpus
+import com.exerinity.ex3.corpus.EmbedCorpus.red
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.events.interaction.command.MessageContextInteractionEvent
 import net.dv8tion.jda.api.interactions.commands.build.Commands
@@ -62,5 +63,3 @@ object TranslateToEnglishContextCommand extends ContextMenuCommand:
             ,
             _.printStackTrace()
           )
-
-  private def red(text: String) = EmbedBuilder().setColor(Color.RED).setDescription(text).build()
