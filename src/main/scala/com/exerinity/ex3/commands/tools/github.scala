@@ -2,6 +2,7 @@ package com.exerinity.ex3.commands.tools
 
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
+import com.exerinity.ex3.corpus.EmbedCorpus.red
 import com.exerinity.ex3.corpus.ExerinityCorpus
 import com.exerinity.ex3.services.HttpJson
 import net.dv8tion.jda.api.EmbedBuilder
@@ -10,7 +11,6 @@ import net.dv8tion.jda.api.interactions.commands.OptionType
 import net.dv8tion.jda.api.interactions.commands.build.{Commands, OptionData, SubcommandData}
 import net.dv8tion.jda.api.utils.data.DataObject
 
-import java.awt.Color
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 
@@ -115,5 +115,3 @@ object GithubCommand extends SlashCommand:
         Option(data.getString("type", null)).foreach(t => embed.addField("Type", t, true))
         event.getHook.editOriginalEmbeds(embed.build()).queue()
     catch case _: Throwable => event.getHook.editOriginalEmbeds(red("Not found")).queue()
-
-  private def red(text: String) = EmbedBuilder().setColor(Color.RED).setDescription(text).build()
