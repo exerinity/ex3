@@ -2,8 +2,10 @@ package com.exerinity.ex3.commands.tools
 
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
-import com.exerinity.ex3.corpus.EmbedCorpus.red
 import com.exerinity.ex3.corpus.ExerinityCorpus
+import com.exerinity.ex3.corpus.GuardCorpus.with_cloudflare
+import com.exerinity.ex3.corpus.OptionCorpus.opt_text
+import com.exerinity.ex3.corpus.ReplyCorpus.{defer, fail}
 import com.exerinity.ex3.services.{CloudflareAi, HttpJson}
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.entities.Message
@@ -32,32 +34,23 @@ object SummariseCommand extends SlashCommand:
       )
 
   def execute(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
-    (ctx.config.cloudflareApiKey, ctx.config.cloudflareAccountId) match
-      case (None, _) | (_, None) =>
-        event.replyEmbeds(red("Cloudflare credentials are not configured :x:")).queue()
-      case (Some(apiKey), Some(accountId)) =>
-        event.deferReply().queue(
-          _ =>
-            val textOpt = Option(event.getOption("text")).map(_.getAsString)
-            val fileOpt = Option(event.getOption("file")).map(_.getAsAttachment)
-            if textOpt.isEmpty && fileOpt.isEmpty then
-              event.getHook
-                .editOriginalEmbeds(red("You must provide either text or a file to summarise :no_entry:"))
-                .queue()
-            else
-              val input = fileOpt match
-                case Some(file) => readFile(file)
-                case None       => Right(textOpt.get)
-              input match
-                case Left(error) =>
-                  event.getHook.editOriginalEmbeds(red(error)).queue()
-                case Right(inputText) if inputText == null || inputText.trim.isEmpty =>
-                  event.getHook.editOriginalEmbeds(red("Input text is empty :no_entry:")).queue()
-                case Right(inputText) =>
-                  summarize(event, apiKey, accountId, inputText)
-          ,
-          _.printStackTrace()
-        )
+    with_cloudflare(event, ctx) { (apiKey, accountId) =>
+      defer(event, ctx) {
+        val textOpt = opt_text(event, "text")
+        val fileOpt = Option(event.getOption("file")).map(_.getAsAttachment)
+        if textOpt.isEmpty && fileOpt.isEmpty then
+          fail(event, "You must provide either text or a file to summarise :no_entry:")
+        else
+          val input = fileOpt match
+            case Some(file) => readFile(file)
+            case None       => Right(textOpt.get)
+          input match
+            case Left(error) => fail(event, error)
+            case Right(inputText) if inputText == null || inputText.trim.isEmpty =>
+              fail(event, "Input text is empty :no_entry:")
+            case Right(inputText) => summarize(event, apiKey, accountId, inputText)
+      }
+    }
 
   private def readFile(file: Message.Attachment): Either[String, String] =
     val name = file.getFileName.toLowerCase
@@ -90,7 +83,7 @@ object SummariseCommand extends SlashCommand:
   ): Unit =
     CloudflareAi.summarize(apiKey, accountId, inputText) match
       case CloudflareAi.ChatResult.Fail(detail) =>
-        event.getHook.editOriginalEmbeds(red(s"Summarization failed :no_entry:\n$detail")).queue()
+        fail(event, s"Summarization failed :no_entry:\n$detail")
       case CloudflareAi.ChatResult.Ok(summary) =>
         val embed = EmbedBuilder()
           .setTitle("Summary")
