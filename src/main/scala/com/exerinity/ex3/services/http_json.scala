@@ -96,18 +96,3 @@ object HttpJson:
     headers.foreach { case (k, v) => builder.header(k, v) }
     val request = builder.POST(HttpRequest.BodyPublishers.ofByteArray(body)).build()
     client.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
-
-  def postMultipart(
-      url: String,
-      boundary: String,
-      body: Array[Byte],
-      headers: Map[String, String] = Map.empty,
-      timeoutSeconds: Long = 120
-  ): HttpResponse[String] =
-    val builder = HttpRequest
-      .newBuilder(URI.create(url))
-      .timeout(Duration.ofSeconds(timeoutSeconds))
-      .header("Content-Type", s"multipart/form-data; boundary=$boundary")
-    headers.foreach { case (k, v) => builder.header(k, v) }
-    val request = builder.POST(HttpRequest.BodyPublishers.ofByteArray(body)).build()
-    client.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
