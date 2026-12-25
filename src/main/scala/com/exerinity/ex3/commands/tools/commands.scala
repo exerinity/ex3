@@ -3,7 +3,7 @@ package com.exerinity.ex3.commands.tools
 import com.exerinity.ex3.commands.{CommandCategory, SlashCommand}
 import com.exerinity.ex3.corpus.Corpus
 import com.exerinity.ex3.corpus.ExerinityCorpus
-import com.exerinity.ex3.corpus.CommandCorpus
+import com.exerinity.ex3.corpus.{CommandCorpus, LinkCorpus}
 import com.exerinity.ex3.services.ComponentSessions
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.entities.MessageEmbed
@@ -20,15 +20,12 @@ import net.dv8tion.jda.api.interactions.components.selections.StringSelectMenu
 import net.dv8tion.jda.api.utils.FileUpload
 import net.dv8tion.jda.api.utils.data.DataArray
 
-import java.awt.Color
 import java.nio.charset.StandardCharsets
 import scala.jdk.CollectionConverters.*
 
 object CommandsCommand extends SlashCommand:
 
   def name: String = "commands"
-
-  private val Website = "https://exerinity.com/ex3/commands"
 
   private final case class Category(emoji: String, label: String, commands: Seq[SlashCommand])
 
@@ -51,13 +48,13 @@ object CommandsCommand extends SlashCommand:
       case "list" =>
         event.replyEmbeds(homeEmbed).setComponents(homeRows*).queue { hook =>
           hook.retrieveOriginal().queue { message =>
-            ComponentSessions.putCommands(message.getIdLong, ComponentSessions.CommandsSession(event.getUser.getIdLong))
+            ComponentSessions.commands.put(message.getIdLong, ComponentSessions.CommandsSession(event.getUser.getIdLong))
           }
         }
       case _ => ()
 
   def onSelect(event: StringSelectInteractionEvent): Unit =
-    if ComponentSessions.claim(event, ComponentSessions.getCommands(event.getMessageIdLong)) == null then return
+    if ComponentSessions.commands.claim(event) == null then return
     val value = event.getValues.get(0)
     event.getComponentId match
       case "commands_category" =>
@@ -73,7 +70,7 @@ object CommandsCommand extends SlashCommand:
       case _ => ()
 
   def onButton(event: ButtonInteractionEvent): Unit =
-    if ComponentSessions.claim(event, ComponentSessions.getCommands(event.getMessageIdLong)) == null then return
+    if ComponentSessions.commands.claim(event) == null then return
     val parts = event.getComponentId.split(":")
     parts(0) match
       case "commands_back" =>
@@ -92,7 +89,7 @@ object CommandsCommand extends SlashCommand:
     EmbedBuilder()
       .setColor(ExerinityCorpus.Accent)
       .setTitle("Commands")
-      .setDescription(s"Choose a category to see its commands\n\n$body\n\nAlternatively, you can see a more detailed list here: **$Website**")
+      .setDescription(s"Choose a category to see its commands\n\n$body\n\nAlternatively, you can see a more detailed list here: **${LinkCorpus.CommandsList}**")
       .setFooter("Total command files: " + publicCommands.size)
       .build()
 
