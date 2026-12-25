@@ -2,16 +2,13 @@ package com.exerinity.ex3.commands.`fun`
 
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
-import com.exerinity.ex3.corpus.EmbedCorpus.red
 import com.exerinity.ex3.corpus.ExerinityCorpus
-import com.exerinity.ex3.services.HttpJson
+import com.exerinity.ex3.corpus.ReplyCorpus.{NoResults, defer, deny}
+import com.exerinity.ex3.services.{HttpJson, UrlCodec}
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
 import net.dv8tion.jda.api.interactions.commands.OptionType
 import net.dv8tion.jda.api.interactions.commands.build.{Commands, OptionData}
-
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
 
 object PaydayCommand extends SlashCommand:
 
@@ -24,41 +21,32 @@ object PaydayCommand extends SlashCommand:
 
   def execute(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
     val steamid = event.getOption("steamid").getAsString
-    if steamid.isBlank then
-      event.replyEmbeds(red("No results :no_entry:")).setEphemeral(true).queue()
+    if steamid.isBlank then deny(event, NoResults, ephemeral = true)
     else
-      event.deferReply().queue(
-        _ =>
-          try
-            val body =
-              s"steamid=${URLEncoder.encode(steamid, StandardCharsets.UTF_8)}&windowname=fbiwindowspawn26"
-            val html = HttpJson
-              .postForm(
-                "https://fbi.paydaythegame.com/datafeed/datafeed-steamaccountinfo.php",
-                body
-              )
-              .body()
-            val level = extractAfter(html, "Level:")
-            val name = extractTitle(html)
-            val time = extractAfter(html, "Time Spent Heisting:")
-            val link = extractInputValue(html)
-            val embed = EmbedBuilder()
-              .setTitle(name.getOrElse("Unknown"))
-              .setColor(ExerinityCorpus.Accent)
-              .setUrl(link.getOrElse(null))
-              .addField("Level", level.getOrElse("Unknown"), true)
-              .addField("Time Spent Heisting", time.getOrElse("Unknown"), true)
-              .setFooter(
-                "This is a short summary of the data (I couldn't scrape much more). For more information, click the link."
-              )
-              .build()
-            event.getHook.editOriginalEmbeds(embed).queue()
-          catch
-            case _: Throwable =>
-              event.getHook.editOriginalEmbeds(red("No results or parsing error :no_entry:")).queue()
-        ,
-        _.printStackTrace()
-      )
+      defer(event, ctx, "No results or parsing error :no_entry:") {
+        val body = s"steamid=${UrlCodec.encode(steamid)}&windowname=fbiwindowspawn26"
+        val html = HttpJson
+          .postForm(
+            "https://fbi.paydaythegame.com/datafeed/datafeed-steamaccountinfo.php",
+            body
+          )
+          .body()
+        val level = extractAfter(html, "Level:")
+        val name = extractTitle(html)
+        val time = extractAfter(html, "Time Spent Heisting:")
+        val link = extractInputValue(html)
+        val embed = EmbedBuilder()
+          .setTitle(name.getOrElse("Unknown"))
+          .setColor(ExerinityCorpus.Accent)
+          .setUrl(link.getOrElse(null))
+          .addField("Level", level.getOrElse("Unknown"), true)
+          .addField("Time Spent Heisting", time.getOrElse("Unknown"), true)
+          .setFooter(
+            "This is a short summary of the data (I couldn't scrape much more). For more information, click the link."
+          )
+          .build()
+        event.getHook.editOriginalEmbeds(embed).queue()
+      }
 
   private def extractAfter(html: String, label: String): Option[String] =
     val idx = html.indexOf(label)
