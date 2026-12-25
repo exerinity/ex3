@@ -2,17 +2,15 @@ package com.exerinity.ex3.commands.tools
 
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
-import com.exerinity.ex3.corpus.EmbedCorpus.red
 import com.exerinity.ex3.corpus.ExerinityCorpus
-import com.exerinity.ex3.services.HttpJson
+import com.exerinity.ex3.corpus.GuardCorpus.with_key
+import com.exerinity.ex3.corpus.ReplyCorpus.{NoResults, defer, fail}
+import com.exerinity.ex3.services.{HttpJson, UrlCodec}
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
 import net.dv8tion.jda.api.interactions.commands.OptionType
 import net.dv8tion.jda.api.interactions.commands.build.{Commands, OptionData}
 import net.dv8tion.jda.api.utils.data.{DataArray, DataObject}
-
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
 
 object IpCommand extends SlashCommand:
 
@@ -24,19 +22,10 @@ object IpCommand extends SlashCommand:
       .addOptions(OptionData(OptionType.STRING, "address", "the address", true))
 
   def execute(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
-    ctx.config.abstractApiKey match
-      case None =>
-        event.replyEmbeds(red("Abstract API key is not configured :x:")).queue()
-      case Some(key) =>
-        val ip = event.getOption("address").getAsString
-        val enc = URLEncoder.encode(ip, StandardCharsets.UTF_8)
-        event.deferReply().queue(
-          _ =>
-            try lookup(event, ip, enc, key)
-            catch case _: Throwable => event.getHook.editOriginalEmbeds(red("No results :x:")).queue()
-          ,
-          _.printStackTrace()
-        )
+    with_key(event, ctx.config.abstractApiKey, "Abstract API key") { key =>
+      val ip = event.getOption("address").getAsString
+      defer(event, ctx, NoResults)(lookup(event, ip, UrlCodec.encode(ip), key))
+    }
 
   private def lookup(event: SlashCommandInteractionEvent, ip: String, enc: String, key: String): Unit =
     val data =
@@ -47,7 +36,7 @@ object IpCommand extends SlashCommand:
           )
           .body()
       )
-    if data.hasKey("error") then event.getHook.editOriginalEmbeds(red("That IP is invalid :no_entry:")).queue()
+    if data.hasKey("error") then fail(event, "That IP is invalid :no_entry:")
     else
       val security =
         if data.isNull("security") then DataObject.empty() else data.getObject("security")
