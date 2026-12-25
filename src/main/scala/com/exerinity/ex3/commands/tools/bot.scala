@@ -2,15 +2,16 @@ package com.exerinity.ex3.commands.tools
 
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
-import com.exerinity.ex3.corpus.ExerinityCorpus
-import com.exerinity.ex3.services.HttpJson
+import com.exerinity.ex3.corpus.{ExerinityCorpus, LinkCorpus}
+import com.exerinity.ex3.corpus.ReplyCorpus.defer
+import com.exerinity.ex3.services.{HttpJson, Json}
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
 import net.dv8tion.jda.api.interactions.commands.OptionType
 import net.dv8tion.jda.api.interactions.commands.build.{Commands, OptionData}
 import net.dv8tion.jda.api.interactions.components.ActionRow
 import net.dv8tion.jda.api.interactions.components.buttons.Button
-import net.dv8tion.jda.api.utils.data.{DataArray, DataObject}
+import net.dv8tion.jda.api.utils.data.DataObject
 
 import java.awt.Color
 import java.text.NumberFormat
@@ -37,61 +38,50 @@ object BotCommand extends SlashCommand:
       event.replyEmbeds(embed).queue()
       return
 
-    event.deferReply().queue(
-      _ =>
-        try
-          val response = HttpJson.get(s"https://japi.rest/discord/v1/application/${user.getId}")
-          if response.statusCode() >= 300 then throw new RuntimeException("http error")
-          val root = DataObject.fromJson(response.body())
-          if root.isNull("data") then throw new RuntimeException("no data")
-          val data = root.getObject("data")
-          val app = if data.isNull("application") then null else data.getObject("application")
-          val botData = if data.isNull("bot") then null else data.getObject("bot")
-          val discovery = if data.isNull("app_discovery") then null else data.getObject("app_discovery")
+    defer(event, ctx, "Failed loading data for that bot") {
+      val response = HttpJson.get(s"https://japi.rest/discord/v1/application/${user.getId}")
+      if response.statusCode() >= 300 then throw new RuntimeException("http error")
+      val root = DataObject.fromJson(response.body())
+      if root.isNull("data") then throw new RuntimeException("no data")
+      val data = root.getObject("data")
+      val app = if data.isNull("application") then null else data.getObject("application")
+      val botData = if data.isNull("bot") then null else data.getObject("bot")
+      val discovery = if data.isNull("app_discovery") then null else data.getObject("app_discovery")
 
-          val title = if app == null then "Unknown bot" else app.getString("name", "Unknown bot")
-          val desc = if app == null then "No description" else app.getString("description", "No description")
-          val builder = EmbedBuilder().setColor(ExerinityCorpus.Accent).setTitle(title).setDescription(desc)
-          if app != null && !app.isNull("iconURL") then builder.setThumbnail(app.getString("iconURL"))
+      val title = if app == null then "Unknown bot" else app.getString("name", "Unknown bot")
+      val desc = if app == null then "No description" else app.getString("description", "No description")
+      val builder = EmbedBuilder().setColor(ExerinityCorpus.Accent).setTitle(title).setDescription(desc)
+      if app != null && !app.isNull("iconURL") then builder.setThumbnail(app.getString("iconURL"))
 
-          addIfPresent(builder, "Preamble", preamble(app, botData), inline = true)
-          addIfPresent(builder, "Bot details", botDetails(app, botData, discovery), inline = true)
-          addIfPresent(builder, "Guild info", guildInfo(app, discovery), inline = true)
-          addIfPresent(builder, "Features", features(app, discovery), inline = false)
-          addIfPresent(builder, "Directory entry", directory(discovery), inline = false)
-          addIfPresent(builder, "Links", links(app, discovery), inline = false)
+      addIfPresent(builder, "Preamble", preamble(app, botData), inline = true)
+      addIfPresent(builder, "Bot details", botDetails(app, botData, discovery), inline = true)
+      addIfPresent(builder, "Guild info", guildInfo(app, discovery), inline = true)
+      addIfPresent(builder, "Features", features(app, discovery), inline = false)
+      addIfPresent(builder, "Directory entry", directory(discovery), inline = false)
+      addIfPresent(builder, "Links", links(app, discovery), inline = false)
 
-          val footer = footerText(root)
-          if footer.nonEmpty then builder.setFooter(footer, null)
+      val footer = footerText(root)
+      if footer.nonEmpty then builder.setFooter(footer, null)
 
-          val invite = if app != null && !app.isNull("installURL") then app.getString("installURL")
-          else "https://exerinity.com/i/ex3"
-          val website =
-            if discovery != null && !discovery.isNull("directory_entry") then
-              val entry = discovery.getObject("directory_entry")
-              if !entry.isNull("external_urls") then
-                objectsIn(entry.getArray("external_urls"))
-                  .find(o => !o.isNull("name") && o.getString("name") == "Website")
-                  .flatMap(o => if o.isNull("url") then None else Some(o.getString("url")))
-              else None
-            else None
+      val invite = if app != null && !app.isNull("installURL") then app.getString("installURL")
+      else "https://exerinity.com/i/ex3"
+      val website =
+        if discovery != null && !discovery.isNull("directory_entry") then
+          val entry = discovery.getObject("directory_entry")
+          if !entry.isNull("external_urls") then
+            Json.objects(entry.getArray("external_urls"))
+              .find(o => !o.isNull("name") && o.getString("name") == "Website")
+              .flatMap(o => if o.isNull("url") then None else Some(o.getString("url")))
+          else None
+        else None
 
-          val row = ActionRow.of(
-            Button.link(invite, "Invite"),
-            Button.link(website.getOrElse("https://exerinity.com/ex3"), "Website")
-          )
+      val row = ActionRow.of(
+        Button.link(invite, "Invite"),
+        Button.link(website.getOrElse(LinkCorpus.Website), "Website")
+      )
 
-          event.getHook.editOriginalEmbeds(builder.build()).setComponents(row).queue()
-        catch
-          case _: Throwable =>
-            val embed = EmbedBuilder().setColor(Color.RED).setDescription("Failed loading data for that bot").build()
-            event.getHook.editOriginalEmbeds(embed).queue()
-      ,
-      _.printStackTrace()
-    )
-
-  private def objectsIn(array: DataArray): Seq[DataObject] =
-    (0 until array.length()).map(array.getObject)
+      event.getHook.editOriginalEmbeds(builder.build()).setComponents(row).queue()
+    }
 
   private def addIfPresent(
       builder: EmbedBuilder,
@@ -122,11 +112,11 @@ object BotCommand extends SlashCommand:
     if botData != null && !botData.isNull("username") && !botData.isNull("discriminator") then
       b.append(s"Username: ${botData.getString("username")}#${botData.getString("discriminator")}\n")
     if botData != null && !botData.isNull("public_flags_array") then
-      b.append(s"Flags: ${stringsIn(botData.getArray("public_flags_array")).mkString(", ")}\n")
+      b.append(s"Flags: ${Json.strings(botData.getArray("public_flags_array")).mkString(", ")}\n")
     if app != null && !app.isNull("tags") then
-      b.append(s"Tags: ${stringsIn(app.getArray("tags")).mkString(", ")}\n")
+      b.append(s"Tags: ${Json.strings(app.getArray("tags")).mkString(", ")}\n")
     if discovery != null && !discovery.isNull("categories") then
-      val names = objectsIn(discovery.getArray("categories")).flatMap(o => optString(o, "name"))
+      val names = Json.objects(discovery.getArray("categories")).flatMap(Json.opt_string(_, "name"))
       b.append(s"Categories: ${names.mkString(", ")}")
     b.toString.trim
 
@@ -146,13 +136,13 @@ object BotCommand extends SlashCommand:
     val b = new StringBuilder
     if app != null && !app.isNull("install_params") then
       val p = app.getObject("install_params")
-      if !p.isNull("scopes") then b.append(s"Scopes: ${stringsIn(p.getArray("scopes")).mkString(", ")}\n")
+      if !p.isNull("scopes") then b.append(s"Scopes: ${Json.strings(p.getArray("scopes")).mkString(", ")}\n")
       if !p.isNull("permissions") then b.append(s"Permissions: ${p.getString("permissions")}\n")
     if app != null && !app.isNull("flags_array") then
-      b.append(s"Flags: ${stringsIn(app.getArray("flags_array")).mkString(", ")}\n")
+      b.append(s"Flags: ${Json.strings(app.getArray("flags_array")).mkString(", ")}\n")
     if discovery != null && !discovery.isNull("guild") then
       val g = discovery.getObject("guild")
-      if !g.isNull("features") then b.append(s"Features: ${stringsIn(g.getArray("features")).mkString(", ")}")
+      if !g.isNull("features") then b.append(s"Features: ${Json.strings(g.getArray("features")).mkString(", ")}")
     b.toString.trim
 
   private def directory(discovery: DataObject): String =
@@ -163,7 +153,7 @@ object BotCommand extends SlashCommand:
       if !e.isNull("guild_count") then b.append(s"Guild count: ${nf.format(e.getLong("guild_count"))}\n")
       if !e.isNull("short_description") then b.append(s"Short description: ${e.getString("short_description")}\n")
       if !e.isNull("supported_locales") then
-        b.append(s"Supported locales: ${stringsIn(e.getArray("supported_locales")).mkString(", ")}")
+        b.append(s"Supported locales: ${Json.strings(e.getArray("supported_locales")).mkString(", ")}")
       b.toString.trim
 
   private def links(app: DataObject, discovery: DataObject): String =
@@ -175,7 +165,7 @@ object BotCommand extends SlashCommand:
     if discovery != null && !discovery.isNull("directory_entry") then
       val entry = discovery.getObject("directory_entry")
       if !entry.isNull("external_urls") then
-        objectsIn(entry.getArray("external_urls")).foreach { u =>
+        Json.objects(entry.getArray("external_urls")).foreach { u =>
           if !u.isNull("name") && !u.isNull("url") then urls += s"[${u.getString("name")}](${u.getString("url")})"
         }
     urls.mkString("\n")
@@ -185,10 +175,3 @@ object BotCommand extends SlashCommand:
     if !root.isNull("cache_expiry") then parts += s"cache expiry: ${root.get("cache_expiry")}"
     if !root.isNull("cached") then parts += s"cached: ${root.getBoolean("cached")}"
     parts.mkString(" | ")
-
-  private def stringsIn(array: DataArray): Seq[String] =
-    (0 until array.length()).map(array.getString)
-
-  private def optString(obj: DataObject, key: String): Option[String] =
-    if obj.isNull(key) then None
-    else Option(obj.getString(key, null)).filter(_.nonEmpty)
