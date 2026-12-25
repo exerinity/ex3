@@ -75,6 +75,7 @@ object StatsCommand extends SlashCommand:
         true
       )
       .addField("JVM", s"${sys.props.getOrElse("java.version", "?")}\n${BotStats.jvmRuntime}", false)
+      .addField("Java", Runtime.version.feature.toString, true)
       .addField("Scala", BotStats.scalaVersion, true)
       .addField("JDA", net.dv8tion.jda.api.JDAInfo.VERSION, true)
       .addField("Operating system", osInfo, true)
