@@ -167,10 +167,10 @@ object CommandCorpus:
 
   def totalRegistered: Int = slashCommands.size + contextCommands.size
 
-  def slashByName: Map[String, SlashCommand] =
+  val slashByName: Map[String, SlashCommand] =
     slashCommands.groupBy(_.name).view.mapValues(_.head).toMap
 
-  def contextByName: Map[String, ContextMenuCommand] =
+  val contextByName: Map[String, ContextMenuCommand] =
     contextCommands.groupBy(_.name).view.mapValues(_.head).toMap
 
   def toDeployPayload: DataArray =
