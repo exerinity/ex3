@@ -2,17 +2,16 @@ package com.exerinity.ex3.commands.tools
 
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
-import com.exerinity.ex3.corpus.EmbedCorpus.red
 import com.exerinity.ex3.corpus.ExerinityCorpus
-import com.exerinity.ex3.services.HttpJson
+import com.exerinity.ex3.corpus.GuardCorpus.with_key
+import com.exerinity.ex3.corpus.ReplyCorpus.{NoResults, defer, no_results}
+import com.exerinity.ex3.services.{HttpJson, Json, UrlCodec}
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
 import net.dv8tion.jda.api.interactions.commands.OptionType
 import net.dv8tion.jda.api.interactions.commands.build.{Commands, OptionData}
 import net.dv8tion.jda.api.utils.data.{DataArray, DataObject}
 
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
 import scala.collection.mutable
 
 object PopulationCommand extends SlashCommand:
@@ -28,33 +27,25 @@ object PopulationCommand extends SlashCommand:
       .addOptions(OptionData(OptionType.STRING, "country", "the country to query", true))
 
   def execute(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
-    ctx.config.ninjaApiKey match
-      case None =>
-        event.replyEmbeds(red("API Ninjas key is not configured :x:")).queue()
-      case Some(apiKey) =>
-        event.deferReply().queue(
-          _ =>
-            loadCountryCodes()
-            val country = event.getOption("country").getAsString
-            val enc = URLEncoder.encode(country, StandardCharsets.UTF_8)
-            try
-              val resp = HttpJson.get(
-                s"https://api.api-ninjas.com/v1/population?country=$enc",
-                headers = Map("X-Api-Key" -> apiKey)
-              )
-              val data = DataObject.fromJson(resp.body())
-              val historical = data.getArray("historical_population")
-              val forecast = data.getArray("population_forecast")
-              if historical == null || forecast == null || data.getString("country_name", "").isEmpty then
-                event.getHook.editOriginalEmbeds(red("No results :no_entry:")).queue()
-              else
-                buildEmbed(data, historical, forecast).foreach { embed =>
-                  event.getHook.editOriginalEmbeds(embed).queue()
-                }
-            catch case _: Throwable => event.getHook.editOriginalEmbeds(red("No results :no_entry:")).queue()
-          ,
-          _.printStackTrace()
+    with_key(event, ctx.config.ninjaApiKey, "API Ninjas key") { apiKey =>
+      defer(event, ctx, NoResults) {
+        loadCountryCodes()
+        val enc = UrlCodec.encode(event.getOption("country").getAsString)
+        val resp = HttpJson.get(
+          s"https://api.api-ninjas.com/v1/population?country=$enc",
+          headers = Map("X-Api-Key" -> apiKey)
         )
+        val data = DataObject.fromJson(resp.body())
+        val historical = Json.opt_array(data, "historical_population").filterNot(_.isEmpty)
+        val forecast = Json.opt_array(data, "population_forecast").filterNot(_.isEmpty)
+        (historical, forecast) match
+          case (Some(past), Some(future)) if data.getString("country_name", "").nonEmpty =>
+            buildEmbed(data, past, future).foreach { embed =>
+              event.getHook.editOriginalEmbeds(embed).queue()
+            }
+          case _ => no_results(event)
+      }
+    }
 
   private def buildEmbed(
       data: DataObject,
