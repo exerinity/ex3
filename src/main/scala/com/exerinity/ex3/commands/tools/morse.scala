@@ -3,12 +3,11 @@ package com.exerinity.ex3.commands.tools
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
 import com.exerinity.ex3.corpus.ExerinityCorpus
+import com.exerinity.ex3.corpus.ReplyCorpus.deny
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
 import net.dv8tion.jda.api.interactions.commands.OptionType
 import net.dv8tion.jda.api.interactions.commands.build.{Commands, OptionData}
-
-import java.awt.Color
 
 object MorseCommand extends SlashCommand:
 
@@ -33,13 +32,7 @@ object MorseCommand extends SlashCommand:
   def execute(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
     val text = event.getOption("text").getAsString
     val morse = text.toUpperCase.toCharArray.map(c => chart.getOrElse(c.toString, "")).mkString(" ").trim
-    if morse.length > 4095 then
-      val embed =
-        EmbedBuilder()
-          .setColor(Color.RED)
-          .setDescription("Resulting morse code is too long (max 4096 characters) :no_entry:")
-          .build()
-      event.replyEmbeds(embed).queue()
+    if morse.length > 4095 then deny(event, "Resulting morse code is too long (max 4096 characters) :no_entry:")
     else
       val embed = EmbedBuilder().setColor(ExerinityCorpus.Accent).setDescription(s"```$morse```").build()
       event.replyEmbeds(embed).queue()
