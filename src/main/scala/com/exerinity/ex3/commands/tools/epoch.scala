@@ -3,6 +3,7 @@ package com.exerinity.ex3.commands.tools
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
 import com.exerinity.ex3.corpus.ExerinityCorpus
+import com.exerinity.ex3.corpus.ReplyCorpus.deny
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
 import net.dv8tion.jda.api.interactions.commands.OptionType
@@ -53,9 +54,7 @@ object EpochCommand extends SlashCommand:
       catch case _: Exception => None
 
     date match
-      case None =>
-        val embed = EmbedBuilder().setColor(java.awt.Color.RED).setDescription("Invalid date :no_entry:").build()
-        event.replyEmbeds(embed).queue()
+      case None => deny(event, "Invalid date :no_entry:")
       case Some(validDate) =>
         val epoch = validDate.toEpochSecond(ZoneOffset.UTC)
         val embed = EmbedBuilder()
