@@ -2,9 +2,11 @@ package com.exerinity.ex3.commands.tools
 
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
-import com.exerinity.ex3.corpus.EmbedCorpus.red
 import com.exerinity.ex3.corpus.ExerinityCorpus
-import com.exerinity.ex3.services.HttpJson
+import com.exerinity.ex3.corpus.GuardCorpus.require_guild
+import com.exerinity.ex3.corpus.OptionCorpus.opt_text
+import com.exerinity.ex3.corpus.ReplyCorpus.{DefaultFailure, defer, deny, fail}
+import com.exerinity.ex3.services.{HttpJson, Json}
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
 import net.dv8tion.jda.api.interactions.commands.OptionType
@@ -39,45 +41,33 @@ object GuildCommand extends SlashCommand:
       )
 
   def execute(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
-    if !event.isFromGuild && event.getSubcommandName != "info" then
-      event.replyEmbeds(red("This command can only be used in a server I am in :no_entry:")).queue()
-      return
+    if event.getSubcommandName != "info" && !require_guild(event) then return
     event.getSubcommandName match
       case "info"   => handleInfo(event, ctx)
-      case "icon"   => handleIcon(event)
-      case "banner" => handleBanner(event)
-      case "splash" => handleSplash(event)
+      case "icon"   => handleImage(event, event.getGuild.getIconUrl, "icon")
+      case "banner" => handleImage(event, event.getGuild.getBannerUrl, "banner")
+      case "splash" => handleImage(event, event.getGuild.getSplashUrl, "splash")
       case _        => ()
 
   private def handleInfo(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
-    if !event.isFromGuild && Option(event.getOption("id")).forall(_.getAsString.isBlank) then
-      event.replyEmbeds(red("This command can only be used in a server I am in :no_entry:")).queue()
-      return
-    val guildId =
-      Option(event.getOption("id")).map(_.getAsString.trim).filter(_.nonEmpty).getOrElse(event.getGuild.getId)
+    val id = opt_text(event, "id").map(_.trim).filter(_.nonEmpty)
+    if id.isEmpty && !require_guild(event) then return
+    val guildId = id.getOrElse(event.getGuild.getId)
     if !guildId.forall(_.isDigit) then
-      event.replyEmbeds(red("That is not a valid guild ID :no_entry:")).setEphemeral(true).queue()
+      deny(event, "That is not a valid guild ID :no_entry:", ephemeral = true)
       return
-    event.deferReply().queue(
-      _ =>
-        try
-          val resp =
-            HttpJson.get(
-              s"https://discord.com/api/v10/guilds/$guildId?with_counts=true",
-              headers = Map("Authorization" -> s"Bot ${ctx.config.token}")
-            )
-          if resp.statusCode() >= 300 then
-            event.getHook.editOriginalEmbeds(red("Something went wrong :thinking:")).queue()
-          else
-            val data = DataObject.fromJson(resp.body())
-            if data.isNull("id") then
-              event.getHook.editOriginalEmbeds(red("Insufficient data returned")).queue()
-            else
-              replyGuildInfo(event, data)
-        catch case _: Throwable => event.getHook.editOriginalEmbeds(red("Something went wrong :thinking:")).queue()
-      ,
-      _.printStackTrace()
-    )
+    defer(event, ctx) {
+      val resp =
+        HttpJson.get(
+          s"https://discord.com/api/v10/guilds/$guildId?with_counts=true",
+          headers = Map("Authorization" -> s"Bot ${ctx.config.token}")
+        )
+      if resp.statusCode() >= 300 then fail(event, DefaultFailure)
+      else
+        val data = DataObject.fromJson(resp.body())
+        if data.isNull("id") then fail(event, "Insufficient data returned")
+        else replyGuildInfo(event, data)
+    }
 
   private def replyGuildInfo(event: SlashCommandInteractionEvent, data: DataObject): Unit =
     val gid = data.getString("id")
@@ -117,10 +107,9 @@ object GuildCommand extends SlashCommand:
     if !data.isNull("default_message_notifications") then
       val v = if data.getInt("default_message_notifications") == 1 then "Mentions only" else "All messages"
       fields += (("Default notifications", v, true))
-    val features = data.getArray("features")
-    if features != null && !features.isEmpty then
-      val list = (0 until features.length()).map(i => s"`${features.getString(i)}`").mkString(", ")
-      fields += (("Features", list, false))
+    val features = Json.strings(data, "features")
+    if features.nonEmpty then
+      fields += (("Features", features.map(f => s"`$f`").mkString(", "), false))
     if !data.isNull("premium_tier") then
       val boosts = if data.isNull("premium_subscription_count") then 0 else data.getInt("premium_subscription_count")
       fields += (("Boost tier", s"${premiumTier(data.getInt("premium_tier"))} ($boosts boosts)", true))
@@ -170,37 +159,10 @@ object GuildCommand extends SlashCommand:
     if data.isNull(key) then None
     else Some((label, s"<#${data.getString(key)}> (${data.getString(key)})", true))
 
-  private def handleIcon(event: SlashCommandInteractionEvent): Unit =
+  private def handleImage(event: SlashCommandInteractionEvent, imageUrl: String, label: String): Unit =
     val guild = event.getGuild
-    Option(guild.getIconUrl) match
-      case None =>
-        event.replyEmbeds(red("This guild has no icon :no_entry:")).queue()
-      case Some(url) =>
-        val embed =
-          EmbedBuilder().setColor(ExerinityCorpus.Accent).setTitle(guild.getName).setImage(url).setFooter(guild.getName).build()
-        event
-          .replyEmbeds(embed)
-          .setComponents(ActionRow.of(Button.link(url, "Open in browser")))
-          .queue()
-
-  private def handleBanner(event: SlashCommandInteractionEvent): Unit =
-    val guild = event.getGuild
-    Option(guild.getBannerUrl) match
-      case None =>
-        event.replyEmbeds(red("This guild has no banner :no_entry:")).queue()
-      case Some(url) =>
-        val embed =
-          EmbedBuilder().setColor(ExerinityCorpus.Accent).setTitle(guild.getName).setImage(url).setFooter(guild.getName).build()
-        event
-          .replyEmbeds(embed)
-          .setComponents(ActionRow.of(Button.link(url, "Open in browser")))
-          .queue()
-
-  private def handleSplash(event: SlashCommandInteractionEvent): Unit =
-    val guild = event.getGuild
-    Option(guild.getSplashUrl) match
-      case None =>
-        event.replyEmbeds(red("This guild has no splash :no_entry:")).queue()
+    Option(imageUrl) match
+      case None => deny(event, s"This guild has no $label :no_entry:")
       case Some(url) =>
         val embed =
           EmbedBuilder().setColor(ExerinityCorpus.Accent).setTitle(guild.getName).setImage(url).setFooter(guild.getName).build()
