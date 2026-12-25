@@ -25,7 +25,7 @@ object AboutCommand extends SlashCommand:
     val up = BotStats.uptimeSentence(ctx.botUptimeMs)
     val totalExec = BotStats.formatCount(ctx.execCounter.total)
     val guilds = BotStats.formatCount(jda.getGuilds.size())
-    val users = BotStats.formatCount(jda.getUsers.size)
+    val members = BotStats.formatCount(BotStats.member_count(jda))
     val channels = BotStats.formatCount(jda.getTextChannels.asScala.size + jda.getVoiceChannels.asScala.size)
 
     val jdaVer = net.dv8tion.jda.api.JDAInfo.VERSION
@@ -39,7 +39,7 @@ object AboutCommand extends SlashCommand:
         s"and has no focus on a category of functionality; and instead has $commandCount varied commands!\n\n" +
         s"The bot was created **mid-2021**!\n\nThe bot has been online for $up.\n\n" +
         s"→ $totalExec commands have been executed since tracking began\n" +
-        s"→ A total of $guilds servers are using the bot with $users users and $channels channels cached\n" +
+        s"→ A total of $guilds servers are using the bot with $members members and $channels channels\n" +
         s"→ To get more system stats, run `/stats`!\n\n" +
         s"[Check this for more info!](${LinkCorpus.Website}/about)"
 
@@ -64,4 +64,4 @@ object AboutCommand extends SlashCommand:
       Button.link(LinkCorpus.CommandsList, "Commands list")
     )
 
-    event.replyEmbeds(embed).setEphemeral(true).addComponents(row1).queue()
+    event.replyEmbeds(embed).addComponents(row1).queue()
