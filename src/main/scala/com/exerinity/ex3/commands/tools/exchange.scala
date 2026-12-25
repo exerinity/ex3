@@ -2,6 +2,7 @@ package com.exerinity.ex3.commands.tools
 
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
+import com.exerinity.ex3.corpus.EmbedCorpus.red
 import com.exerinity.ex3.corpus.ExerinityCorpus
 import com.exerinity.ex3.services.HttpJson
 import net.dv8tion.jda.api.EmbedBuilder
@@ -119,8 +120,6 @@ object ExchangeCommand extends SlashCommand:
 
   private def formatNum(n: Double): String =
     f"$n%.2f"
-
-  private def red(text: String) = EmbedBuilder().setColor(Color.RED).setDescription(text).build()
 
   private def fail(event: SlashCommandInteractionEvent): Unit =
     event.getHook
