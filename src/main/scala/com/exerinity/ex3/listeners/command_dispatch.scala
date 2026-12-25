@@ -9,7 +9,7 @@ import net.dv8tion.jda.api.interactions.callbacks.IReplyCallback
 object CommandDispatch:
 
   def recordSuccess(ctx: Corpus): Unit =
-    ctx.sessionExecs += 1
+    ctx.sessionExecs.incrementAndGet()
     ctx.execCounter.recordExecution()
 
   def onCommandFailure(
