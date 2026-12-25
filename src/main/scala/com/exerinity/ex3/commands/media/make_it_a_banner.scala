@@ -2,8 +2,8 @@ package com.exerinity.ex3.commands.media
 
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.Corpus
-import com.exerinity.ex3.corpus.EmbedCorpus.red
 import com.exerinity.ex3.corpus.ExerinityCorpus
+import com.exerinity.ex3.corpus.ReplyCorpus.{defer, fail}
 import com.exerinity.ex3.services.HttpJson
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
@@ -26,37 +26,30 @@ object MakeItABannerCommand extends SlashCommand:
       )
 
   def execute(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
-    event.deferReply().queue(
-      _ =>
-        val attachment = event.getOption("image").getAsAttachment
-        val contentType = Option(attachment.getContentType).getOrElse("")
-        if !contentType.startsWith("image/") then
-          event.getHook.editOriginalEmbeds(red("Invalid image type :no_entry:")).queue()
-        else
-          val inputPath = Path.of(s"temp_input_${event.getId}")
-          val outputPath = Path.of(s"temp_output_${event.getId}.png")
-          try
-            val bytes = HttpJson.getBytes(attachment.getUrl).body()
-            Files.write(inputPath, bytes)
-            val workInput =
-              if contentType == "image/gif" then extractGifFirstFrame(inputPath)
-              else inputPath
-            runFfmpeg(workInput, outputPath)
-            val random = Random.alphanumeric.take(6).mkString
-            val upload = FileUpload.fromData(outputPath.toFile, s"$random.png")
-            val embed =
-              EmbedBuilder().setColor(ExerinityCorpus.Accent).setDescription("Here you go:").setImage(s"attachment://$random.png").build()
-            event.getHook.editOriginalEmbeds(embed).setFiles(upload).queue()
-          catch
-            case _: Throwable =>
-              event.getHook.editOriginalEmbeds(red("An error occurred :x:")).queue()
-          finally
-            cleanup(inputPath)
-            cleanup(outputPath)
-            cleanup(Path.of(inputPath.toString + "_frame.png"))
-      ,
-      _.printStackTrace()
-    )
+    defer(event, ctx, "An error occurred :x:") {
+      val attachment = event.getOption("image").getAsAttachment
+      val contentType = Option(attachment.getContentType).getOrElse("")
+      if !contentType.startsWith("image/") then fail(event, "Invalid image type :no_entry:")
+      else
+        val inputPath = Path.of(s"temp_input_${event.getId}")
+        val outputPath = Path.of(s"temp_output_${event.getId}.png")
+        try
+          val bytes = HttpJson.getBytes(attachment.getUrl).body()
+          Files.write(inputPath, bytes)
+          val workInput =
+            if contentType == "image/gif" then extractGifFirstFrame(inputPath)
+            else inputPath
+          runFfmpeg(workInput, outputPath)
+          val random = Random.alphanumeric.take(6).mkString
+          val upload = FileUpload.fromData(outputPath.toFile, s"$random.png")
+          val embed =
+            EmbedBuilder().setColor(ExerinityCorpus.Accent).setDescription("Here you go:").setImage(s"attachment://$random.png").build()
+          event.getHook.editOriginalEmbeds(embed).setFiles(upload).queue()
+        finally
+          cleanup(inputPath)
+          cleanup(outputPath)
+          cleanup(Path.of(inputPath.toString + "_frame.png"))
+    }
 
   private def extractGifFirstFrame(gifPath: Path): Path =
     val frame = Path.of(gifPath.toString + "_frame.png")
