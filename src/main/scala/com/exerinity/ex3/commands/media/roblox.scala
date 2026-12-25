@@ -2,8 +2,8 @@ package com.exerinity.ex3.commands.media
 
 import com.exerinity.ex3.commands.SlashCommand
 import com.exerinity.ex3.corpus.{Corpus, ExerinityCorpus}
-import com.exerinity.ex3.corpus.EmbedCorpus.red
-import com.exerinity.ex3.services.{ComponentSessions, HttpJson}
+import com.exerinity.ex3.corpus.ReplyCorpus.{NoResults, defer, defer_edit, fail, no_results}
+import com.exerinity.ex3.services.{ComponentSessions, HttpJson, Json, UrlCodec}
 import net.dv8tion.jda.api.EmbedBuilder
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
 import net.dv8tion.jda.api.events.interaction.component.StringSelectInteractionEvent
@@ -15,8 +15,6 @@ import net.dv8tion.jda.api.interactions.components.selections.StringSelectMenu
 import net.dv8tion.jda.api.utils.data.DataObject
 
 import java.awt.Color
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
 import java.text.NumberFormat
 import java.util.{Locale, UUID}
 
@@ -32,62 +30,51 @@ object RobloxCommand extends SlashCommand:
       .addOptions(OptionData(OptionType.STRING, "query", "experience to search for", true))
 
   def execute(event: SlashCommandInteractionEvent, ctx: Corpus): Unit =
-    event.deferReply().queue(
-      _ => handleSearch(event),
-      _.printStackTrace()
-    )
+    defer(event, ctx, NoResults)(handleSearch(event))
 
   private def handleSearch(event: SlashCommandInteractionEvent): Unit =
     val query = event.getOption("query").getAsString.trim
-    if query.isEmpty then
-      event.getHook.editOriginalEmbeds(red("Query cannot be empty :x:")).queue()
+    if query.isEmpty then fail(event, "Query cannot be empty :x:")
     else
-      try
-        val games = searchGames(query)
-        if games.isEmpty then failSearch(event)
-          else
-            val menu =
-              StringSelectMenu
-                .create("roblox_game_select")
-                .setPlaceholder("Select an experience")
-                .setMaxValues(1)
-            games.foreach { g =>
-              val universeId = gameUniverseId(g).toString
-              val title = g.getString("name", "?").take(100)
-              val playing = formatInt(g.getLong("playerCount", 0))
-              val maturity = g.getString("ageRecommendationDisplayName", "").stripPrefix("Maturity: ")
-              val desc =
-                (if maturity.nonEmpty then s"$maturity - " else "") + s"$playing playing"
-              menu.addOption(title, universeId, desc.take(100))
-            }
-            val embed =
-              EmbedBuilder()
-                .setColor(Accent)
-                .setDescription(s"""Results for "$query":""")
-                .build()
-            val row = ActionRow.of(menu.build())
-            event.getHook.editOriginalEmbeds(embed).setComponents(row).queue { message =>
-              ComponentSessions.putRobloxGame(
-                message.getIdLong,
-                ComponentSessions.RobloxGameSession(event.getUser.getIdLong)
-              )
-            }
-      catch case _: Throwable => failSearch(event)
+      val games = searchGames(query)
+      if games.isEmpty then no_results(event)
+      else
+        val menu =
+          StringSelectMenu
+            .create("roblox_game_select")
+            .setPlaceholder("Select an experience")
+            .setMaxValues(1)
+        games.foreach { g =>
+          val universeId = gameUniverseId(g).toString
+          val title = g.getString("name", "?").take(100)
+          val playing = formatInt(g.getLong("playerCount", 0))
+          val maturity = g.getString("ageRecommendationDisplayName", "").stripPrefix("Maturity: ")
+          val desc =
+            (if maturity.nonEmpty then s"$maturity - " else "") + s"$playing playing"
+          menu.addOption(title, universeId, desc.take(100))
+        }
+        val embed =
+          EmbedBuilder()
+            .setColor(Accent)
+            .setDescription(s"""Results for "$query":""")
+            .build()
+        val row = ActionRow.of(menu.build())
+        event.getHook.editOriginalEmbeds(embed).setComponents(row).queue { message =>
+          ComponentSessions.roblox_game.put(
+            message.getIdLong,
+            ComponentSessions.RobloxGameSession(event.getUser.getIdLong)
+          )
+        }
 
-  def onGameSelect(event: StringSelectInteractionEvent): Unit =
-    if ComponentSessions.claim(event, ComponentSessions.getRobloxGame(event.getMessageIdLong)) == null then return
+  def onGameSelect(event: StringSelectInteractionEvent, ctx: Corpus): Unit =
+    if ComponentSessions.roblox_game.claim(event) == null then return
     val universeId = event.getValues.get(0)
-    ComponentSessions.removeRobloxGame(event.getMessageIdLong)
-    event.deferEdit().queue(
-      _ =>
-        try
-          val (embed, pageUrl) = buildExperienceEmbed(universeId)
-          val row = ActionRow.of(Button.link(pageUrl, "Open on Roblox"))
-          event.getHook.editOriginalEmbeds(embed).setComponents(row).queue()
-        catch case _: Throwable => event.getHook.editOriginal("Error").setComponents().queue()
-      ,
-      _.printStackTrace()
-    )
+    ComponentSessions.roblox_game.remove(event.getMessageIdLong)
+    defer_edit(event, ctx, "Error fetching experience :x:") {
+      val (embed, pageUrl) = buildExperienceEmbed(universeId)
+      val row = ActionRow.of(Button.link(pageUrl, "Open on Roblox"))
+      event.getHook.editOriginalEmbeds(embed).setComponents(row).queue()
+    }
 
   private def buildExperienceEmbed(universeId: String): (net.dv8tion.jda.api.entities.MessageEmbed, String) =
     val gamesResp = HttpJson.get(s"https://games.roblox.com/v1/games?universeIds=$universeId")
@@ -103,31 +90,28 @@ object RobloxCommand extends SlashCommand:
       )
     val thumbUrl =
       if iconResp.statusCode() < 300 then
-        val iconData = DataObject.fromJson(iconResp.body()).getArray("data")
-        if iconData != null && !iconData.isEmpty then iconData.getObject(0).getString("imageUrl", null)
-        else null
-      else null
+        Json.objects(DataObject.fromJson(iconResp.body()), "data").headOption.flatMap(Json.opt_string(_, "imageUrl"))
+      else None
 
     val votesResp = HttpJson.get(s"https://games.roblox.com/v1/games/votes?universeIds=$universeId")
     val (upVotes, downVotes) =
       if votesResp.statusCode() < 300 then
-        val votesArr = DataObject.fromJson(votesResp.body()).getArray("data")
-        if votesArr != null && !votesArr.isEmpty then
-          val v = votesArr.getObject(0)
-          (v.getLong("upVotes", 0), v.getLong("downVotes", 0))
-        else (0L, 0L)
+        Json.objects(DataObject.fromJson(votesResp.body()), "data").headOption
+          .map(v => (v.getLong("upVotes", 0L), v.getLong("downVotes", 0L)))
+          .getOrElse((0L, 0L))
       else (0L, 0L)
 
     val path = game.getString("canonicalUrlPath", s"/games/$universeId")
     val pageUrl = s"https://www.roblox.com$path"
-    val creator = game.getObject("creator")
-    val creatorName = if creator != null then creator.getString("name", "-") else "-"
+    val creator = Json.opt_object(game, "creator")
+    val creatorName = creator.map(_.getString("name", "-")).getOrElse("-")
     val creatorUrl =
-      if creator == null || creator.isNull("id") then pageUrl
-      else if creator.getString("type", "") == "Group" then s"https://www.roblox.com/groups/${creator.getLong("id")}"
-      else s"https://www.roblox.com/users/${creator.getLong("id")}/profile"
+      creator.filterNot(_.isNull("id")) match
+        case None => pageUrl
+        case Some(c) if c.getString("type", "") == "Group" => s"https://www.roblox.com/groups/${c.getLong("id")}"
+        case Some(c) => s"https://www.roblox.com/users/${c.getLong("id")}/profile"
     val verified =
-      if creator != null && creator.getBoolean("hasVerifiedBadge", false) then " :ballot_box_with_check:" else ""
+      if creator.exists(_.getBoolean("hasVerifiedBadge", false)) then " :ballot_box_with_check:" else ""
 
     val genreL1 = game.getString("genre_l1", "")
     val genreL2 = game.getString("genre_l2", "")
@@ -161,12 +145,12 @@ object RobloxCommand extends SlashCommand:
       .addField("Universe ID", universeId, true)
       .addField("Place ID", game.getLong("rootPlaceId", 0).toString, true)
     if desc.nonEmpty then builder.setDescription(desc.take(3500))
-    if thumbUrl != null && thumbUrl.nonEmpty then builder.setThumbnail(thumbUrl)
+    thumbUrl.foreach(builder.setThumbnail(_))
     (builder.build(), pageUrl)
 
   private def searchGames(query: String): Seq[DataObject] =
     val sessionId = UUID.randomUUID().toString
-    val enc = URLEncoder.encode(query, StandardCharsets.UTF_8)
+    val enc = UrlCodec.encode(query)
     val headers = Map("Accept" -> "application/json")
     val base =
       s"https://apis.roblox.com/search-api/omni-search" +
@@ -177,7 +161,7 @@ object RobloxCommand extends SlashCommand:
     var pages = 0
     val collected = scala.collection.mutable.ArrayBuffer.empty[DataObject]
     while pages < 4 && collected.size < 80 do
-      val pageEnc = URLEncoder.encode(pageToken, StandardCharsets.UTF_8)
+      val pageEnc = UrlCodec.encode(pageToken)
       val resp = HttpJson.get(base + pageEnc, headers = headers)
       if resp.statusCode() >= 300 then return rankSearchGames(query, collected.toSeq).take(10)
       val root = DataObject.fromJson(resp.body())
@@ -189,17 +173,9 @@ object RobloxCommand extends SlashCommand:
     rankSearchGames(query, collected.toSeq).take(10)
 
   private def gamesFromPage(root: DataObject): Seq[DataObject] =
-    val results = root.getArray("searchResults")
-    if results == null then Seq.empty
-    else
-      (0 until results.length()).flatMap { i =>
-        val contents = results.getObject(i).getArray("contents")
-        if contents == null then Seq.empty
-        else
-          (0 until contents.length()).map(contents.getObject).filter { o =>
-            o.getString("contentType", "") == "Game" && gameUniverseId(o) > 0
-          }
-      }
+    Json.objects(root, "searchResults").flatMap(Json.objects(_, "contents")).filter { o =>
+      o.getString("contentType", "") == "Game" && gameUniverseId(o) > 0
+    }
 
   private def rankSearchGames(query: String, games: Seq[DataObject]): Seq[DataObject] =
     games
@@ -240,6 +216,3 @@ object RobloxCommand extends SlashCommand:
     if iso == null || iso.isEmpty then "-"
     else if iso.contains("T") then s"<t:${java.time.Instant.parse(iso).getEpochSecond}:R>"
     else iso.take(10)
-
-  private def failSearch(event: SlashCommandInteractionEvent): Unit =
-    event.getHook.editOriginalEmbeds(red("No results :no_entry:")).queue()
